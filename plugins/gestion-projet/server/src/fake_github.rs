@@ -49,6 +49,12 @@ pub struct Repo {
     trees: HashMap<String, std::collections::BTreeMap<String, String>>,
     commits: HashMap<String, String>,
     git_seq: u32,
+    /// Sous-issues natives : numéro du parent → numéros des enfants.
+    pub sub_issues: HashMap<u64, Vec<u64>>,
+    /// Dépendances natives : numéro → numéros des issues qui la bloquent.
+    pub blocked_by: HashMap<u64, Vec<u64>>,
+    /// Événements d'issue (`labeled`, `unlabeled`), par numéro, dans l'ordre.
+    pub events: HashMap<u64, Vec<Value>>,
 }
 
 impl Repo {
@@ -82,7 +88,74 @@ impl Repo {
             trees: HashMap::new(),
             commits: HashMap::new(),
             git_seq: 0,
+            sub_issues: HashMap::new(),
+            blocked_by: HashMap::new(),
+            events: HashMap::new(),
         }
+    }
+
+    /// Identifiant interne d'une issue (l'API des relations natives l'utilise) : 1000 + numéro.
+    fn id_of(number: u64) -> u64 {
+        1000 + number
+    }
+
+    fn number_of_id(id: &Value) -> u64 {
+        id.as_u64().unwrap_or(0).saturating_sub(1000)
+    }
+
+    fn is_open(&self, number: u64) -> bool {
+        self.issue(number).is_some_and(|i| i["state"] == "open")
+    }
+
+    /// Issue telle que l'API la rend : identifiant, parent, résumés des sous-issues et des
+    /// dépendances calculés sur l'état courant.
+    fn decorate(&self, mut issue: Value) -> Value {
+        let Some(n) = issue["number"].as_u64() else {
+            return issue;
+        };
+        issue["id"] = json!(Self::id_of(n));
+        issue["repository_url"] = json!(format!("https://api.github.com/repos/{}", self.name));
+        if let Some(parent) = self
+            .sub_issues
+            .iter()
+            .find(|(_, kids)| kids.contains(&n))
+            .map(|(p, _)| *p)
+        {
+            issue["parent_issue_url"] = json!(format!(
+                "https://api.github.com/repos/{}/issues/{parent}",
+                self.name
+            ));
+        }
+        if let Some(kids) = self.sub_issues.get(&n).filter(|k| !k.is_empty()) {
+            let done = kids.iter().filter(|k| !self.is_open(**k)).count();
+            issue["sub_issues_summary"] = json!({ "total": kids.len(), "completed": done });
+        }
+        if let Some(blockers) = self.blocked_by.get(&n).filter(|b| !b.is_empty()) {
+            let open = blockers.iter().filter(|b| self.is_open(**b)).count();
+            issue["issue_dependencies_summary"] =
+                json!({ "blocked_by": open, "total_blocked_by": blockers.len(), "blocking": 0 });
+        }
+        issue
+    }
+
+    /// Événements `labeled` / `unlabeled` entre deux listes de labels.
+    fn label_events(&mut self, number: u64, before: &[String], after: &[String], at: &str) {
+        let events = self.events.entry(number).or_default();
+        for l in after.iter().filter(|l| !before.contains(l)) {
+            events.push(json!({ "event": "labeled", "label": { "name": l }, "created_at": at }));
+        }
+        for l in before.iter().filter(|l| !after.contains(l)) {
+            events.push(json!({ "event": "unlabeled", "label": { "name": l }, "created_at": at }));
+        }
+    }
+
+    fn label_names(issue: &Value) -> Vec<String> {
+        issue["labels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|l| l["name"].as_str().map(str::to_string))
+            .collect()
     }
 
     fn next_sha(&mut self, prefix: char) -> String {
@@ -306,18 +379,90 @@ impl Repo {
                     .flatten()
                     .map(|l| json!({ "name": l }))
                     .collect();
+                let assignees: Vec<Value> = body["assignees"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|a| json!({ "login": a }))
+                    .collect();
                 let issue = json!({
                     "number": number, "title": body["title"], "body": body["body"], "state": "open",
-                    "labels": labels, "milestone": null,
+                    "labels": labels, "milestone": null, "assignees": assignees,
+                    "created_at": "2026-10-20T09:00:00Z",
                     "html_url": format!("https://github.com/{}/issues/{number}", self.name),
                 });
+                let names = Self::label_names(&issue);
+                self.label_events(number, &[], &names, "2026-10-20T09:00:00Z");
                 self.issues.push(issue.clone());
-                (201, issue)
+                (201, self.decorate(issue))
             }
-            ("GET", ["issues", n]) => match self.issue_mut(n) {
-                Some(i) => (200, i.clone()),
+            ("GET", ["issues", n]) => match self.issue_mut(n).map(|i| i.clone()) {
+                Some(i) => (200, self.decorate(i)),
                 None => not_found(path),
             },
+            ("GET", ["issues", n, "sub_issues"]) => {
+                let n: u64 = n.parse().unwrap_or(0);
+                let kids = self.sub_issues.get(&n).cloned().unwrap_or_default();
+                let list: Vec<Value> = kids
+                    .iter()
+                    .filter_map(|k| self.issue(*k).cloned())
+                    .map(|i| self.decorate(i))
+                    .collect();
+                (200, Value::Array(list))
+            }
+            ("POST", ["issues", n, "sub_issues"]) => {
+                let parent: u64 = n.parse().unwrap_or(0);
+                let child = Self::number_of_id(&body["sub_issue_id"]);
+                if self.issue(parent).is_none() || self.issue(child).is_none() {
+                    return (422, json!({ "message": "Validation Failed" }));
+                }
+                if body["replace_parent"].as_bool() == Some(true) {
+                    for kids in self.sub_issues.values_mut() {
+                        kids.retain(|k| *k != child);
+                    }
+                }
+                self.sub_issues.entry(parent).or_default().push(child);
+                let issue = self.issue(parent).cloned().unwrap_or(Value::Null);
+                (201, self.decorate(issue))
+            }
+            ("GET", ["issues", n, "dependencies", "blocked_by"]) => {
+                let n: u64 = n.parse().unwrap_or(0);
+                let list: Vec<Value> = self
+                    .blocked_by
+                    .get(&n)
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|b| self.issue(*b).cloned())
+                    .map(|i| self.decorate(i))
+                    .collect();
+                (200, Value::Array(list))
+            }
+            ("POST", ["issues", n, "dependencies", "blocked_by"]) => {
+                let number: u64 = n.parse().unwrap_or(0);
+                let blocker = Self::number_of_id(&body["issue_id"]);
+                if self.issue(number).is_none() || self.issue(blocker).is_none() {
+                    return (422, json!({ "message": "Validation Failed" }));
+                }
+                let list = self.blocked_by.entry(number).or_default();
+                if !list.contains(&blocker) {
+                    list.push(blocker);
+                }
+                let issue = self.issue(number).cloned().unwrap_or(Value::Null);
+                (201, self.decorate(issue))
+            }
+            ("DELETE", ["issues", n, "dependencies", "blocked_by", id]) => {
+                let number: u64 = n.parse().unwrap_or(0);
+                let blocker = id.parse::<u64>().unwrap_or(0).saturating_sub(1000);
+                if let Some(list) = self.blocked_by.get_mut(&number) {
+                    list.retain(|b| *b != blocker);
+                }
+                (204, Value::Null)
+            }
+            ("GET", ["issues", n, "events"]) => {
+                let n: u64 = n.parse().unwrap_or(0);
+                (200, json!(self.events.get(&n).cloned().unwrap_or_default()))
+            }
             ("PATCH", ["issues", n]) => {
                 let milestone = match body.get("milestone") {
                     Some(Value::Null) => Some(Value::Null),
@@ -352,10 +497,20 @@ impl Repo {
                         issue[key] = v.clone();
                     }
                 }
+                if body.get("state").and_then(Value::as_str) == Some("closed") {
+                    issue["closed_at"] = json!(stamp);
+                }
+                if let Some(assignees) = body["assignees"].as_array() {
+                    issue["assignees"] = assignees.iter().map(|a| json!({ "login": a })).collect();
+                }
+                let before = Self::label_names(issue);
                 if let Some(labels) = body["labels"].as_array() {
                     issue["labels"] = labels.iter().map(|l| json!({ "name": l })).collect();
                 }
-                (200, issue.clone())
+                let after = Self::label_names(issue);
+                let (number, issue) = (issue["number"].as_u64().unwrap_or(0), issue.clone());
+                self.label_events(number, &before, &after, &stamp);
+                (200, self.decorate(issue))
             }
             ("GET", ["milestones"]) => {
                 let state = q.get("state").map(String::as_str).unwrap_or("open");
@@ -675,6 +830,12 @@ impl Repo {
                 Some("*") => !i["milestone"].is_null(),
                 Some(n) => number_is(&i["milestone"]["number"], n),
             })
+            // `since` : issues modifiées depuis (dates ISO, l'ordre lexical suffit).
+            .filter(|i| match q.get("since") {
+                None => true,
+                Some(since) => i["updated_at"].as_str().is_some_and(|u| u >= since.as_str()),
+            })
+            .map(|i| self.decorate(i))
             .collect()
     }
 }

@@ -159,6 +159,51 @@ pub struct Issue {
     pub closed_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
+    /// Type natif de GitHub (types d'issues d'une organisation : « Bug », « Feature », « Task »…).
+    /// Sans label `type/*`, il donne aussi `type` (Bug → fix, Feature → feat, Task → chore…).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_type: Option<String>,
+    /// Issue parente (sous-issues natives de GitHub), numéro dans le même dépôt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u32>,
+    /// Avancement des sous-issues natives de GitHub (au moins une sous-issue).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_issues: Option<SubIssues>,
+    /// Issues ouvertes qui bloquent celle-ci (dépendances natives « blocked by » de GitHub).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub blocked: u32,
+    /// Numéros des issues qui la bloquent (dépendances natives), lus à la demande
+    /// (`get_issue`, remplissage des sprints) : vide tant qu'ils n'ont pas été lus.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocked_by: Vec<u32>,
+}
+
+/// Avancement des sous-issues natives d'une issue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SubIssues {
+    pub total: u32,
+    pub completed: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// Type conventionnel déduit d'un type natif de GitHub (noms anglais ou français).
+pub fn type_of_native(name: &str) -> Option<&'static str> {
+    match name.trim().to_lowercase().as_str() {
+        "bug" | "anomalie" | "défaut" => Some("fix"),
+        "feature" | "enhancement" | "fonctionnalité" | "evolution" | "évolution" => Some("feat"),
+        "task" | "tâche" | "chore" => Some("chore"),
+        "documentation" | "docs" => Some("docs"),
+        "performance" | "perf" => Some("perf"),
+        _ => None,
+    }
+}
+
+/// Numéro d'issue à la fin d'une URL d'API `…/issues/<n>`.
+fn number_of_issue_url(url: &str) -> Option<u32> {
+    url.trim_end_matches('/').rsplit_once("/issues/")?.1.parse().ok()
 }
 
 fn str_of(v: &Value) -> Option<String> {
@@ -223,6 +268,11 @@ pub fn issue_from(raw: &Value, with_body: bool) -> Issue {
             .find(|s| allowed.contains(s))
             .map(str::to_string)
     };
+    let native_type = raw["type"]["name"]
+        .as_str()
+        .or_else(|| raw["type"].as_str())
+        .map(str::to_string)
+        .filter(|t| !t.trim().is_empty());
     Issue {
         repo: raw["repository_url"]
             .as_str()
@@ -232,7 +282,12 @@ pub fn issue_from(raw: &Value, with_body: bool) -> Issue {
         title: str_of(&raw["title"]).unwrap_or_default(),
         state,
         status,
-        issue_type: suffix("type/", &ISSUE_TYPES),
+        issue_type: suffix("type/", &ISSUE_TYPES).or_else(|| {
+            native_type
+                .as_deref()
+                .and_then(type_of_native)
+                .map(str::to_string)
+        }),
         estimate: suffix("estimate/", &ESTIMATES),
         points: labels
             .iter()
@@ -268,6 +323,15 @@ pub fn issue_from(raw: &Value, with_body: bool) -> Issue {
         updated_at: str_of(&raw["updated_at"]),
         closed_at: str_of(&raw["closed_at"]),
         body: with_body.then(|| str_of(&raw["body"]).unwrap_or_default()),
+        native_type,
+        parent: raw["parent_issue_url"].as_str().and_then(number_of_issue_url),
+        sub_issues: Some(SubIssues {
+            total: u32_of(&raw["sub_issues_summary"]["total"]),
+            completed: u32_of(&raw["sub_issues_summary"]["completed"]),
+        })
+        .filter(|s| s.total > 0),
+        blocked: u32_of(&raw["issue_dependencies_summary"]["blocked_by"]),
+        blocked_by: Vec::new(),
         labels,
     }
 }
@@ -501,6 +565,42 @@ mod tests {
             with_unique(&labels, "priority/1"),
             ["type/feat", "estimate/L", "sp/3", "priority/1"]
         );
+    }
+
+    #[test]
+    fn reads_native_types_sub_issues_and_dependencies() {
+        let raw = json!({
+            "number": 7, "state": "open", "labels": [],
+            "type": { "id": 1, "name": "Bug" },
+            "parent_issue_url": "https://api.github.com/repos/me/app/issues/3",
+            "sub_issues_summary": { "total": 4, "completed": 1, "percent_completed": 25 },
+            "issue_dependencies_summary": { "blocked_by": 2, "total_blocked_by": 3, "blocking": 0 },
+        });
+        let issue = issue_from(&raw, false);
+        assert_eq!(issue.native_type.as_deref(), Some("Bug"));
+        assert_eq!(issue.issue_type.as_deref(), Some("fix"));
+        assert_eq!(issue.parent, Some(3));
+        assert_eq!(
+            issue.sub_issues,
+            Some(SubIssues {
+                total: 4,
+                completed: 1
+            })
+        );
+        assert_eq!(issue.blocked, 2);
+        // Un label `type/*` l'emporte sur le type natif.
+        let labelled = issue_from(
+            &json!({ "number": 8, "labels": [{ "name": "type/docs" }], "type": { "name": "Feature" } }),
+            false,
+        );
+        assert_eq!(labelled.issue_type.as_deref(), Some("docs"));
+        assert_eq!(type_of_native("Tâche"), Some("chore"));
+        assert_eq!(type_of_native("Epic"), None);
+        // Sans relations : rien n'est sérialisé.
+        let plain = serde_json::to_value(issue_from(&json!({ "number": 9, "labels": [] }), false)).unwrap();
+        for key in ["native_type", "parent", "sub_issues", "blocked", "blocked_by"] {
+            assert!(plain.get(key).is_none(), "{key}");
+        }
     }
 
     #[test]

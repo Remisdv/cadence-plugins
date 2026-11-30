@@ -183,9 +183,9 @@
       "description": "Tout ce qui part vers le client ou en revient : chaque échange suit le pipeline, et chaque étape est historisée dans les commentaires de l'issue.",
       "pipeline": [
         { "id": "a-preparer", "label": "À préparer" },
-        { "id": "envoye", "label": "Envoyé" },
-        { "id": "en-attente", "label": "En attente de réponse" },
-        { "id": "relance", "label": "Relancé" },
+        { "id": "envoye", "label": "Envoyé", "wait": true },
+        { "id": "en-attente", "label": "En attente de réponse", "wait": true },
+        { "id": "relance", "label": "Relancé", "wait": true },
         { "id": "reponse-recue", "label": "Réponse reçue" },
         { "id": "traite", "label": "Traité" }
       ],
@@ -235,7 +235,7 @@
       "pipeline": [
         { "id": "a-rediger", "label": "À rédiger" },
         { "id": "redaction", "label": "En rédaction" },
-        { "id": "relecture", "label": "En relecture" },
+        { "id": "relecture", "label": "En relecture", "wait": true },
         { "id": "valide", "label": "Validé" },
         { "id": "diffuse", "label": "Diffusé" }
       ],

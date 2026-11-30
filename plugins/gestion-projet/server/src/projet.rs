@@ -9,7 +9,8 @@
 //!   branches `feat/…` partent de la branche de release et y sont fusionnées ;
 //! - à la création, un sprint prend les issues sans version par priorité (0 = socle, puis 1 à 5,
 //!   sans priorité en dernier), dans la limite de sa capacité en story points, en respectant les
-//!   dépendances (« Dépend de #12 ») ; une issue sans story points compte pour `DEFAULT_POINTS` ;
+//!   dépendances (« Dépend de #12 », ou dépendances natives « blocked by » de GitHub) ; une
+//!   issue sans story points compte pour `DEFAULT_POINTS` ;
 //! - capacité = rythme (SP fermés par jour sur les trois derniers sprints, ou le rythme saisi au
 //!   démarrage) × durée ; un sprint fini en avance tire les issues suivantes ;
 //! - à l'échéance, les issues ouvertes passent en tête du sprint suivant (leur poids réduit la
@@ -193,6 +194,16 @@ pub struct Design {
     pub imported_on: Option<String>,
 }
 
+/// Membre de l'équipe : capacité personnelle par sprint (écran « Dépôt et équipe »).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Member {
+    /// Login GitHub.
+    pub login: String,
+    /// Story points que la personne peut prendre par sprint ; absent : non renseigné.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectState {
     pub status: RunStatus,
@@ -213,6 +224,9 @@ pub struct ProjectState {
     /// Catégories d'issues propres au dépôt (ajouts et masquages ; voir `categories`).
     #[serde(default, skip_serializing_if = "CategoryConfig::is_empty")]
     pub categories: CategoryConfig,
+    /// Équipe : capacité par personne et par sprint (charge de l'écran Sprint).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team: Vec<Member>,
 }
 
 impl ProjectState {
@@ -486,6 +500,18 @@ pub fn dependencies(body: &str) -> Vec<u32> {
     out
 }
 
+/// Issues qui bloquent celle-ci : dépendances écrites dans sa description (« Dépend de #12 ») et
+/// dépendances natives de GitHub (« blocked by »), si elles ont été lues (`Issue::blocked_by`).
+pub fn blockers(issue: &Issue) -> Vec<u32> {
+    let mut out = dependencies(issue.body.as_deref().unwrap_or(""));
+    for n in &issue.blocked_by {
+        if !out.contains(n) {
+            out.push(*n);
+        }
+    }
+    out
+}
+
 /// `#12` d'une ligne de texte (pas les ancres `owner/repo#12` d'autres dépôts).
 fn issue_refs(line: &str) -> Vec<u32> {
     let bytes = line.as_bytes();
@@ -548,7 +574,7 @@ pub fn select(
             if chosen.contains(&issue.number) {
                 continue;
             }
-            let deps = dependencies(issue.body.as_deref().unwrap_or(""));
+            let deps = blockers(issue);
             let blocked = deps.iter().any(|d| {
                 *d != issue.number && open.contains(d) && !in_sprint.contains(d) && !chosen.contains(d)
             });
@@ -591,6 +617,114 @@ pub fn trim(sprint: &[Issue], carried: &[u32], target: u32, order: &HashMap<u32,
         out.push(issue.number);
     }
     out
+}
+
+/* ---------- Charge de l'équipe ---------- */
+
+/// Charge d'une personne dans un sprint.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Workload {
+    /// Login GitHub ; `None` pour les issues non assignées.
+    pub login: Option<String>,
+    /// Issues du sprint assignées (une issue à deux personnes compte pour chacune).
+    pub issues: u32,
+    /// Story points de ces issues (3 par issue non estimée), ouvertes et fermées.
+    pub points: u32,
+    /// Story points encore ouverts.
+    pub open_points: u32,
+    /// Capacité personnelle par sprint, si l'équipe l'a renseignée.
+    pub capacity: Option<u32>,
+    /// Points ouverts au-delà de la capacité restante (0 sans dépassement ou sans capacité).
+    pub over: u32,
+}
+
+/// Charge de chaque personne sur les issues d'un sprint : membres de l'équipe d'abord (même sans
+/// issue, pour voir qui est libre), puis les autres assignés, puis les issues non assignées.
+pub fn workload(issues: &[Issue], team: &[Member]) -> Vec<Workload> {
+    let mut rows: Vec<Workload> = team
+        .iter()
+        .map(|m| Workload {
+            login: Some(m.login.clone()),
+            issues: 0,
+            points: 0,
+            open_points: 0,
+            capacity: m.capacity,
+            over: 0,
+        })
+        .collect();
+    let mut unassigned = Workload {
+        login: None,
+        issues: 0,
+        points: 0,
+        open_points: 0,
+        capacity: None,
+        over: 0,
+    };
+    for issue in issues {
+        let w = weight(issue);
+        let open = if issue.state == "open" { w } else { 0 };
+        if issue.assignees.is_empty() {
+            unassigned.issues += 1;
+            unassigned.points += w;
+            unassigned.open_points += open;
+            continue;
+        }
+        for login in &issue.assignees {
+            let i = match rows
+                .iter()
+                .position(|r| r.login.as_deref().is_some_and(|l| l.eq_ignore_ascii_case(login)))
+            {
+                Some(i) => i,
+                None => {
+                    rows.push(Workload {
+                        login: Some(login.clone()),
+                        issues: 0,
+                        points: 0,
+                        open_points: 0,
+                        capacity: None,
+                        over: 0,
+                    });
+                    rows.len() - 1
+                }
+            };
+            rows[i].issues += 1;
+            rows[i].points += w;
+            rows[i].open_points += open;
+        }
+    }
+    for r in &mut rows {
+        let done = r.points - r.open_points;
+        r.over = r
+            .capacity
+            .map(|c| r.open_points.saturating_sub(c.saturating_sub(done)))
+            .unwrap_or(0);
+    }
+    if unassigned.issues > 0 {
+        rows.push(unassigned);
+    }
+    rows
+}
+
+/// Équipe validée : logins GitHub valides et uniques (sans casse), capacité de 0 à 200 SP.
+pub fn check_team(members: Vec<Member>) -> Result<Vec<Member>> {
+    let mut out: Vec<Member> = Vec::new();
+    for mut m in members {
+        m.login = m.login.trim().trim_start_matches('@').to_string();
+        let valid = !m.login.is_empty()
+            && m.login.len() <= 39
+            && m.login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if !valid {
+            bail!("Login GitHub invalide : « {} ».", m.login);
+        }
+        if m.capacity.is_some_and(|c| c > 200) {
+            bail!("Capacité de {} : 200 story points par sprint au plus.", m.login);
+        }
+        if out.iter().any(|o| o.login.eq_ignore_ascii_case(&m.login)) {
+            bail!("{} figure deux fois dans l'équipe.", m.login);
+        }
+        out.push(m);
+    }
+    Ok(out)
 }
 
 /* ---------- Prévision ---------- */
@@ -763,6 +897,7 @@ mod tests {
             jalons: vec![],
             designs: vec![],
             categories: Default::default(),
+            team: vec![],
         }
     }
 
@@ -785,6 +920,113 @@ mod tests {
         assert_eq!(dependencies(body), [1, 2]);
         assert_eq!(dependencies("Dépend de #4 et de me/lib#7"), [4]);
         assert_eq!(dependencies("## Dépendances\nAucune"), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn native_dependencies_hold_issues_back() {
+        // #2 est bloquée nativement par #9, ouverte hors du sprint : elle attend.
+        let mut blocked = issue(2, Some(1), Some(2), "");
+        blocked.blocked_by = vec![9];
+        let backlog = vec![issue(1, Some(1), Some(2), ""), blocked];
+        let open: HashSet<u32> = [1, 2, 9].into();
+        let none = HashSet::new();
+        assert_eq!(select(&backlog, 20, &open, &none, true, &no_order()), [1]);
+        // #9 dans le sprint (ou fermée) : #2 peut entrer.
+        let in_sprint: HashSet<u32> = [9].into();
+        assert_eq!(select(&backlog, 20, &open, &in_sprint, true, &no_order()), [1, 2]);
+        assert_eq!(blockers(&backlog[1]), [9]);
+        let mut both = issue(3, None, None, "Dépend de #1");
+        both.blocked_by = vec![1, 4];
+        assert_eq!(blockers(&both), [1, 4]);
+    }
+
+    #[test]
+    fn measures_the_workload_of_the_team() {
+        let assigned = |n: u32, sp: u32, who: &[&str], open: bool| {
+            let mut i = issue(n, None, Some(sp), "");
+            i.assignees = who.iter().map(|w| w.to_string()).collect();
+            if !open {
+                i.state = "closed".into();
+            }
+            i
+        };
+        let issues = vec![
+            assigned(1, 5, &["alice"], true),
+            assigned(2, 3, &["Alice"], false),
+            assigned(3, 8, &["bob"], true),
+            assigned(4, 2, &["alice", "carol"], true),
+            assigned(5, 1, &[], true),
+        ];
+        let team = vec![
+            Member {
+                login: "alice".into(),
+                capacity: Some(8),
+            },
+            Member {
+                login: "dave".into(),
+                capacity: Some(5),
+            },
+        ];
+        let rows = workload(&issues, &team);
+        let row = |login: Option<&str>| rows.iter().find(|r| r.login.as_deref() == login).unwrap();
+        let alice = row(Some("alice"));
+        // 10 SP, dont 3 livrés : 7 ouverts pour 8 − 3 = 5 restants, 2 de trop.
+        assert_eq!(
+            (alice.issues, alice.points, alice.open_points, alice.over),
+            (3, 10, 7, 2)
+        );
+        // Membre sans issue : listé, libre.
+        assert_eq!((row(Some("dave")).points, row(Some("dave")).over), (0, 0));
+        // Assigné hors de l'équipe : sans capacité, jamais « en trop ».
+        assert_eq!(
+            (row(Some("bob")).open_points, row(Some("bob")).capacity),
+            (8, None)
+        );
+        assert_eq!(row(Some("carol")).points, 2);
+        assert_eq!(row(None).points, 1);
+        assert_eq!(rows.last().unwrap().login, None);
+        assert_eq!(rows[0].login.as_deref(), Some("alice"));
+    }
+
+    #[test]
+    fn validates_the_team() {
+        let team = check_team(vec![
+            Member {
+                login: " @alice ".into(),
+                capacity: Some(13),
+            },
+            Member {
+                login: "bob".into(),
+                capacity: None,
+            },
+        ])
+        .unwrap();
+        assert_eq!(team[0].login, "alice");
+        assert!(
+            check_team(vec![Member {
+                login: "pas valide".into(),
+                capacity: None
+            }])
+            .is_err()
+        );
+        assert!(
+            check_team(vec![Member {
+                login: "a".into(),
+                capacity: Some(500)
+            }])
+            .is_err()
+        );
+        let twice = vec![
+            Member {
+                login: "a".into(),
+                capacity: None,
+            },
+            Member {
+                login: "A".into(),
+                capacity: None,
+            },
+        ];
+        assert!(check_team(twice).is_err());
     }
 
     #[test]

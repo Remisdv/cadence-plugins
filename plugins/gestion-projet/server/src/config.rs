@@ -56,6 +56,8 @@ pub struct Settings {
     pub merge_method: MergeMethod,
     /// Dossier des documents du projet dans le dépôt (branche par défaut), ex. `docs/intern`.
     pub documents_dir: String,
+    /// Jours d'attente (réponse du client, relecture…) après lesquels une relance est proposée.
+    pub relance_days: u32,
 }
 
 impl Default for Settings {
@@ -65,6 +67,7 @@ impl Default for Settings {
             sprint_length_days: 14,
             merge_method: MergeMethod::default(),
             documents_dir: crate::docs::DEFAULT_DIR.into(),
+            relance_days: 5,
         }
     }
 }
@@ -175,6 +178,9 @@ mod tests {
         let s = Settings::parse(r#"{"merge_method": "rebase"}"#).unwrap();
         assert_eq!(s.merge_method.as_str(), "rebase");
         assert!(Settings::parse(r#"{"merge_method": "octopus"}"#).is_err());
+        // Relances : 5 jours d'attente par défaut, réglable.
+        assert_eq!(Settings::default().relance_days, 5);
+        assert_eq!(Settings::parse(r#"{"relance_days": 3}"#).unwrap().relance_days, 3);
     }
 
     #[test]

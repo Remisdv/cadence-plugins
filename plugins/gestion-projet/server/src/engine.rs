@@ -292,7 +292,9 @@ impl GestionProjet {
         let open = self.open_issues(repo).await?;
         let open_set: HashSet<u32> = open.iter().map(|i| i.number).collect();
         let in_sprint: HashSet<u32> = sprint_issues.iter().map(|i| i.number).collect();
-        let backlog: Vec<Issue> = open.into_iter().filter(|i| i.milestone.is_none()).collect();
+        let mut backlog: Vec<Issue> = open.into_iter().filter(|i| i.milestone.is_none()).collect();
+        // Dépendances natives (« blocked by ») des candidates qui en annoncent.
+        self.fill_native_blockers(repo, &mut backlog).await;
         let picks = projet::select(&backlog, budget, &open_set, &in_sprint, at_least_one, order);
         for n in &picks {
             self.set_milestone(repo, *n, Some(number)).await?;
@@ -1068,6 +1070,10 @@ impl GestionProjet {
                 .as_ref()
                 .map(|p| p.state.categories.clone())
                 .unwrap_or_default(),
+            team: existing
+                .as_ref()
+                .map(|p| p.state.team.clone())
+                .unwrap_or_default(),
         };
         let project = match existing {
             Some(p) => {
@@ -1528,6 +1534,7 @@ impl GestionProjet {
                     jalons: vec![],
                     designs: vec![],
                     categories: Default::default(),
+                    team: vec![],
                 };
                 self.create_state_issue(repo, state).await?
             }
@@ -1578,7 +1585,8 @@ impl GestionProjet {
         };
         let state = &project.state;
         let prefix = self.settings().tag_prefix;
-        let issues = self.all_issues(repo).await?;
+        let mut issues = self.all_issues(repo).await?;
+        self.fill_native_blockers(repo, &mut issues).await;
         let by_number: HashMap<u32, &Issue> = issues.iter().map(|i| (i.number, i)).collect();
         let open_set: HashSet<u32> = issues
             .iter()

@@ -25,6 +25,10 @@ const MAX_LABEL: usize = 60;
 pub struct Stage {
     pub id: String,
     pub label: String,
+    /// Étape d'attente (d'une réponse, d'une validation) : passé le délai `relance_days`, l'écran
+    /// signale l'issue et propose une relance.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wait: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
