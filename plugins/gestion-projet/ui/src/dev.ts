@@ -19,7 +19,10 @@ import type {
   PullRequest,
   Release,
   RoadmapPlan,
+  StageAges,
   Version,
+  WhatsNew,
+  Workload,
 } from "./domain";
 import { issueWeight, pointsByStatus, sprintStart } from "./planning";
 // Bibliothèque de modèles du serveur, la même qu'en vrai.
@@ -276,6 +279,122 @@ const team: {
   ],
   invitations: [{ id: 41, login: "alex-design", avatar_url: null, role: "triage" }],
 };
+
+/** Capacités par sprint de l'équipe (`team_save`), en story points. */
+let capacities: Record<string, number> = { RemiSDV: 13, "camille-dev": 8 };
+
+/** Charge de l'équipe sur les issues d'un sprint, comme `projet::workload` du serveur. */
+function workloadOf(list: Issue[]): Workload[] {
+  const rows: Workload[] = Object.entries(capacities).map(([login, capacity]) => ({
+    login,
+    issues: 0,
+    points: 0,
+    open_points: 0,
+    capacity,
+    over: 0,
+  }));
+  const none: Workload = { login: null, issues: 0, points: 0, open_points: 0, capacity: null, over: 0 };
+  for (const i of list) {
+    const w = issueWeight(i);
+    const open = i.state === "open" ? w : 0;
+    const targets = i.assignees.length
+      ? i.assignees.map((a) => {
+          let row = rows.find((r) => r.login?.toLowerCase() === a.toLowerCase());
+          if (!row) {
+            row = { login: a, issues: 0, points: 0, open_points: 0, capacity: null, over: 0 };
+            rows.push(row);
+          }
+          return row;
+        })
+      : [none];
+    for (const r of targets) {
+      r.issues += 1;
+      r.points += w;
+      r.open_points += open;
+    }
+  }
+  for (const r of rows) {
+    const done = r.points - r.open_points;
+    r.over = r.capacity != null ? Math.max(0, r.open_points - Math.max(0, r.capacity - done)) : 0;
+  }
+  return none.issues ? [...rows, none] : rows;
+}
+
+/** Jours d'attente simulés des étapes d'attente (relances), par issue. */
+const waitingDays: Record<number, number> = { 174: 8, 175: 2, 178: 6 };
+const WAIT_STAGES = new Set(["envoye", "en-attente", "relance", "relecture"]);
+const STAGE_LABELS: Record<string, string> = {
+  "a-preparer": "À préparer",
+  envoye: "Envoyé",
+  "en-attente": "En attente de réponse",
+  relance: "Relancé",
+  "reponse-recue": "Réponse reçue",
+  traite: "Traité",
+  "a-rediger": "À rédiger",
+  redaction: "En rédaction",
+  relecture: "En relecture",
+  valide: "Validé",
+  diffuse: "Diffusé",
+};
+
+function stageAges(repo: string, numbers: number[]): StageAges {
+  const rows = issues
+    .filter((i) => i.repo === repo && i.state === "open" && i.stage)
+    .filter((i) => numbers.length === 0 || numbers.includes(i.number))
+    .map((i) => {
+      const wait = WAIT_STAGES.has(i.stage!);
+      const days = wait ? (waitingDays[i.number] ?? 1) : null;
+      return {
+        number: i.number,
+        title: i.title,
+        category: i.category ?? null,
+        stage: i.stage!,
+        stage_label: STAGE_LABELS[i.stage!] ?? i.stage!,
+        wait,
+        since: days != null ? `${day(-days)}T09:00:00Z` : null,
+        days,
+        overdue: days != null && days >= 5,
+        assignees: i.assignees,
+      };
+    })
+    .sort((a, b) => (b.days ?? -1) - (a.days ?? -1));
+  return {
+    repo,
+    today: day(0),
+    relance_days: 5,
+    overdue: rows.filter((r) => r.overdue).length,
+    issues: rows,
+  };
+}
+
+function whatsNew(repo: string, since: string): WhatsNew {
+  return {
+    repo,
+    since,
+    now: new Date().toISOString(),
+    total: repo === "RemiSDV/cadence" ? 4 : 0,
+    closed:
+      repo === "RemiSDV/cadence"
+        ? [{ number: 151, title: "Raccourcis clavier du chat", assignees: ["camille-dev"] }]
+        : [],
+    opened: [],
+    answers:
+      repo === "RemiSDV/cadence"
+        ? [{ number: 174, title: "Mail de questions au client : volumétrie et SSO" }]
+        : [],
+    merged:
+      repo === "RemiSDV/cadence"
+        ? [{ number: 52, title: "feat: raccourcis clavier du chat", issues: [151] }]
+        : [],
+    failing:
+      repo === "RemiSDV/cadence" ? [{ number: 55, title: "feat: export PDF des notes" }] : [],
+    to_review: [],
+    releases:
+      repo === "RemiSDV/cadence"
+        ? [{ version: "0.1.1", tag: "v0.1.1", pull_request: 48, merged_at: `${day(-1)}T18:00:00Z` }]
+        : [],
+  };
+}
 
 const accountRepos: Omit<AccountRepo, "followed">[] = [
   { full_name: "RemiSDV/cadence", private: false, description: "Hôte de bureau", updated_at: null },
@@ -756,6 +875,7 @@ function sprintSummary(repo: string, title?: string) {
     sprint: v,
     project,
     issues: list,
+    workload: workloadOf(list),
     pace: {
       start_on: start,
       due_on: v.due_on?.slice(0, 10) ?? null,
@@ -1361,9 +1481,25 @@ export const devHost: MockHostOptions = {
     },
     list_collaborators: ({ repo }) => ({
       repo,
-      collaborators: team.members,
+      collaborators: team.members.map((m) => ({ ...m, capacity: capacities[m.login] ?? null })),
       invitations: team.invitations,
+      team: Object.entries(capacities).map(([login, capacity]) => ({ login, capacity })),
     }),
+    team_save: ({ repo, members }) => {
+      capacities = Object.fromEntries(
+        (members as { login: string; capacity?: number | null }[])
+          .filter((m) => m.capacity != null)
+          .map((m) => [m.login, m.capacity as number]),
+      );
+      return {
+        repo,
+        team: Object.entries(capacities).map(([login, capacity]) => ({ login, capacity })),
+      };
+    },
+    stage_ages: ({ repo, numbers }) =>
+      stageAges(repo as string, Array.isArray(numbers) ? (numbers as number[]) : []),
+    whats_new: ({ repo, since }) => whatsNew(repo as string, String(since)),
+    docs_write: ({ repo, path }) => ({ repo, path, commit: "c0ffee" }),
     invite_collaborator: ({ repo, login, permission }) => {
       const already = team.members.some((m) => m.login.toLowerCase() === String(login).toLowerCase());
       if (!already)

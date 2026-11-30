@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Issue, PullRequest, Version } from "./domain";
+import type { Issue, PullRequest, Version, Workload } from "./domain";
+import { filterByAssignee, workloadMeter } from "./planning";
 import {
   buildRoadmap,
   capacityFor,
@@ -426,5 +427,44 @@ describe("roadmap par jalons", () => {
     expect(jalonSpan({ sprints: ["0.3.0", "0.2.0"] }, sprints)).toEqual({ from: 1, to: 2 });
     expect(jalonSpan({ sprints: ["9.9.9"] }, sprints)).toBeNull();
     expect(jalonSpan({ sprints: [] }, sprints)).toBeNull();
+  });
+});
+
+describe("charge de l'équipe", () => {
+  const row = (extra: Partial<Workload>): Workload => ({
+    login: "alice",
+    issues: 2,
+    points: 10,
+    open_points: 7,
+    capacity: 8,
+    over: 2,
+    ...extra,
+  });
+
+  it("filtre le tableau par personne", () => {
+    const issues = [{ assignees: ["Alice"] }, { assignees: [] }, { assignees: ["bob", "alice"] }];
+    expect(filterByAssignee(issues, null)).toHaveLength(3);
+    expect(filterByAssignee(issues, "alice")).toEqual([issues[0], issues[2]]);
+    expect(filterByAssignee(issues, "")).toEqual([issues[1]]);
+  });
+
+  it("mesure la charge face à la capacité", () => {
+    const over = workloadMeter(row({}), 30);
+    expect(over).toMatchObject({ label: "alice", value: "10 / 8 SP", percent: 100, tone: "amber" });
+    expect(over.title).toContain("2 SP de trop");
+    expect(workloadMeter(row({ points: 4, open_points: 4, over: 0 }), 30)).toMatchObject({
+      percent: 50,
+      tone: "blue",
+    });
+    // Sans capacité : part des points du sprint ; non assignées en gris.
+    expect(workloadMeter(row({ capacity: null, over: 0 }), 40)).toMatchObject({
+      value: "10 SP",
+      percent: 25,
+      tone: "tx2",
+    });
+    expect(workloadMeter(row({ login: null, capacity: null, over: 0 }), 40)).toMatchObject({
+      label: "Non assignées",
+      tone: "neutral",
+    });
   });
 });

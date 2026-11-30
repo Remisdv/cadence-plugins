@@ -5,6 +5,11 @@
  * tâche. « Planifier avec l'IA » ouvre le skill `planifier`, qui propose un planning et ne
  * l'enregistre qu'après accord. Données : `planning_get` / `planning_save` (issue cachée
  * `cadence/planning`, partagée par l'équipe ; une révision dépassée est refusée).
+ *
+ * Lien avec les sprints : deux lignes en tête montrent les sprints automatiques (passés, en
+ * cours, prévus au rythme réel) et la fin estimée de chaque jalon de la Roadmap (`roadmap`). Une
+ * tâche peut être liée à un jalon : si sa fin estimée dépasse l'échéance de la tâche, l'écran le
+ * signale (en retard au rythme moyen, à risque au rythme bas).
  */
 import {
   useEffect,
@@ -12,6 +17,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { cadence, isCadenceError } from "@cadence/plugin-sdk";
 import {
@@ -30,10 +36,13 @@ import {
 } from "@cadence/ui";
 import {
   planningContext,
+  type JalonView,
   type Planning,
   type PlanningPerson,
   type PlanningResponse,
   type PlanningTask,
+  type RoadmapPlan,
+  type RoadmapSprint,
 } from "../domain";
 import { EmptyCard, Loading, NoRepos, PageHeader, SegmentedTabs, ToolError } from "../components";
 import {
@@ -44,13 +53,14 @@ import {
   ganttRows,
   initials,
   isWeekend,
+  jalonAlerts,
   monthBands,
   shiftTask,
   ticks,
   uniqueId,
   type Zoom,
 } from "../gantt";
-import { formatDay } from "../planning";
+import { formatDay, plural } from "../planning";
 import { useSelection } from "../useRepos";
 import { useTool } from "../useTool";
 
@@ -81,6 +91,11 @@ export function PlanningView() {
     loading,
   } = useTool<PlanningResponse>("planning_get", { repo }, String(tick), ready && repo !== null);
   const remote = data?.repo === repo ? data.planning : null;
+  // Sprints et fins estimées des jalons (Roadmap), pour les lignes de tête et les alertes.
+  const roadmap = useTool<RoadmapPlan>("roadmap", { repo }, String(tick), ready && repo !== null);
+  const road = roadmap.data?.repo === repo ? roadmap.data : null;
+  const sprints = road?.started ? road.sprints : [];
+  const jalons = road?.jalons ?? [];
   // Copie locale : les déplacements s'affichent tout de suite, la réponse du serveur fait foi.
   useEffect(() => setLocal(remote), [remote]);
   const planning = local;
@@ -132,6 +147,8 @@ export function PlanningView() {
     body = (
       <Gantt
         planning={planning}
+        sprints={sprints}
+        jalons={jalons}
         zoom={zoom}
         person={person}
         onOpen={setEditing}
@@ -214,11 +231,28 @@ export function PlanningView() {
             {saveError}
           </Callout>
         )}
+        {planning &&
+          jalonAlerts(planning.tasks, jalons).map((a) => (
+            <Callout
+              key={a.task.id}
+              tone={a.level === "late" ? "warning" : "info"}
+              icon="calendar"
+              className="mb-3"
+            >
+              <span className="font-medium text-tx">{a.task.name}</span> (échéance le{" "}
+              {formatDay(a.task.end)}) :{" "}
+              {a.level === "late"
+                ? `le jalon « ${a.jalon.name} » est estimé au ${formatDay(a.jalon.end_on!)} au rythme actuel, soit ${plural(a.days, "jour")} de retard.`
+                : `le jalon « ${a.jalon.name} » tient au rythme moyen, mais pourrait finir le ${formatDay(a.jalon.end_late!)} au rythme le plus bas (${plural(a.days, "jour")} de trop).`}{" "}
+              Réduisez la portée du jalon, ou décalez l'échéance.
+            </Callout>
+          ))}
         {body}
       </main>
       {editing && planning && (
         <TaskDialog
           planning={planning}
+          jalons={jalons}
           task={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
           onSave={(next) => {
@@ -251,12 +285,18 @@ type Drag = {
 
 function Gantt({
   planning,
+  sprints,
+  jalons,
   zoom,
   person,
   onOpen,
   onMove,
 }: {
   planning: Planning;
+  /** Sprints automatiques (terminés, en cours, prévus), affichés en tête. */
+  sprints: RoadmapSprint[];
+  /** Jalons de la Roadmap : leur fin estimée est affichée en tête. */
+  jalons: JalonView[];
   zoom: Zoom;
   person: string;
   onOpen: (task: PlanningTask) => void;
@@ -264,9 +304,21 @@ function Gantt({
 }) {
   const today = todayIso();
   const dw = dayWidth[zoom];
+  // La période couvre aussi les sprints et les fins estimées des jalons (lignes de tête).
   const range = useMemo(
-    () => ganttRange(planning.tasks, today, zoom),
-    [planning.tasks, today, zoom],
+    () =>
+      ganttRange(
+        [
+          ...planning.tasks,
+          ...sprints.map((sp) => ({ start: sp.start_on, end: sp.due_on })),
+          ...jalons
+            .filter((j) => j.end_on)
+            .map((j) => ({ start: j.end_on!, end: j.end_late ?? j.end_on! })),
+        ],
+        today,
+        zoom,
+      ),
+    [planning.tasks, sprints, jalons, today, zoom],
   );
   const width = range.days * dw;
   const tasks = person ? planning.tasks.filter((t) => t.people.includes(person)) : planning.tasks;
@@ -315,7 +367,11 @@ function Gantt({
   const todayX = x(today);
   const bands = zoom === "month" ? [] : monthBands(range.start, range.days);
   const marks = ticks(range.start, range.days, zoom);
-  const height = HEADER + rows.length * ROW;
+  // Lignes de tête : sprints, puis fins estimées des jalons ; les tâches viennent ensuite.
+  const datedJalons = jalons.filter((j) => j.end_on);
+  const extra = (sprints.length > 0 ? 1 : 0) + (datedJalons.length > 0 ? 1 : 0);
+  const BODY = HEADER + extra * ROW;
+  const height = BODY + rows.length * ROW;
 
   return (
     <div
@@ -366,7 +422,7 @@ function Gantt({
         {/* Fond : week-ends, graduations, aujourd'hui. */}
         <div
           className="pointer-events-none absolute"
-          style={{ left: LABEL, top: HEADER, width, height: rows.length * ROW }}
+          style={{ left: LABEL, top: BODY, width, height: rows.length * ROW }}
         >
           {zoom !== "month" &&
             Array.from({ length: range.days }, (_, i) => i)
@@ -400,7 +456,7 @@ function Gantt({
         {/* Flèches de dépendance. */}
         <svg
           className="pointer-events-none absolute z-10 text-tx3"
-          style={{ left: LABEL, top: HEADER }}
+          style={{ left: LABEL, top: BODY }}
           width={width}
           height={rows.length * ROW}
         >
@@ -436,9 +492,73 @@ function Gantt({
           })}
         </svg>
 
+        {/* Lignes de tête : sprints automatiques et fins estimées des jalons (lecture seule). */}
+        {sprints.length > 0 && (
+          <HeadRow top={HEADER} width={width} label="Sprints" hint="rythme réel">
+            {sprints.map((sp) => {
+              const left = x(sp.start_on);
+              const span = (daysBetween(sp.start_on, sp.due_on) + 1) * dw;
+              return (
+                <div
+                  key={sp.version}
+                  className={cn(
+                    "absolute top-[7px] bottom-[7px] overflow-hidden rounded-control border px-1.5 text-tiny leading-[18px]",
+                    sp.state === "done" && "border-line bg-p3 text-tx3",
+                    sp.state === "current" && "border-blue-line bg-blue-d font-medium text-blue",
+                    sp.state === "planned" && "border-dashed border-line2 text-tx3",
+                  )}
+                  style={{ left, width: Math.max(span - 2, 4) }}
+                  title={`Sprint ${sp.version} · ${formatDay(sp.start_on)} → ${formatDay(sp.due_on)} · ${sp.points} SP${sp.state === "planned" ? " prévus" : ""}`}
+                >
+                  {span > 34 ? sp.version : ""}
+                </div>
+              );
+            })}
+          </HeadRow>
+        )}
+        {datedJalons.length > 0 && (
+          <HeadRow
+            top={HEADER + (sprints.length > 0 ? ROW : 0)}
+            width={width}
+            label="Jalons"
+            hint="fin estimée"
+          >
+            {datedJalons.map((j) => {
+              const at = x(j.end_on!);
+              const early = j.end_early ? x(j.end_early) : at;
+              const late = j.end_late ? x(j.end_late) + dw : at + dw;
+              const done = j.status === "done";
+              return (
+                <div key={j.id} className="absolute inset-y-0">
+                  {!done && late > early && (
+                    <div
+                      className="absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-purple-d"
+                      style={{ left: early, width: late - early }}
+                    />
+                  )}
+                  <div
+                    className={cn(
+                      "absolute top-1/2 size-3 -translate-y-1/2 rotate-45 border border-purple",
+                      done ? "bg-purple" : "border-dashed bg-purple-d",
+                    )}
+                    style={{ left: at + dw / 2 - 6 }}
+                    title={`${j.name} : ${done ? "terminé le" : "fin estimée le"} ${formatDay(j.end_on!)}${!done && j.end_early && j.end_late ? ` (entre le ${formatDay(j.end_early)} et le ${formatDay(j.end_late)})` : ""}`}
+                  />
+                  <span
+                    className="absolute top-1/2 -translate-y-1/2 truncate text-tiny text-purple"
+                    style={{ left: at + dw / 2 + 10, maxWidth: 180 }}
+                  >
+                    {j.name}
+                  </span>
+                </div>
+              );
+            })}
+          </HeadRow>
+        )}
+
         {/* Lignes. */}
         {rows.map((r, i) => {
-          const top = HEADER + i * ROW;
+          const top = BODY + i * ROW;
           if (r.kind === "phase")
             return (
               <div
@@ -555,13 +675,46 @@ function Gantt({
   );
 }
 
+/** Ligne de tête du Gantt (sprints, jalons) : libellé collant à gauche, contenu en lecture seule. */
+function HeadRow({
+  top,
+  width,
+  label,
+  hint,
+  children,
+}: {
+  top: number;
+  width: number;
+  label: string;
+  hint: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="absolute flex items-center" style={{ top, height: ROW, width: LABEL + width }}>
+      <div
+        className="sticky left-0 z-20 flex h-full items-center gap-2 border-r border-b border-line bg-p2 px-3 text-caption font-semibold text-tx2"
+        style={{ width: LABEL }}
+      >
+        {label}
+        <span className="font-normal text-tx3">· {hint}</span>
+      </div>
+      <div className="relative h-full border-b border-line" style={{ width }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function TaskDialog({
   planning,
+  jalons,
   task,
   onClose,
   onSave,
 }: {
   planning: Planning;
+  /** Jalons de la Roadmap, à lier à la tâche. */
+  jalons: JalonView[];
   task: PlanningTask | null;
   onClose: () => void;
   onSave: (next: Planning) => void;
@@ -576,6 +729,7 @@ function TaskDialog({
   const [depends, setDepends] = useState<string[]>(task?.depends ?? []);
   const [progress, setProgress] = useState(String(task?.progress ?? 0));
   const [issue, setIssue] = useState(task?.issue ? String(task.issue) : "");
+  const [jalon, setJalon] = useState(task?.jalon ?? "");
   const [notes, setNotes] = useState(task?.notes ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -606,6 +760,7 @@ function TaskDialog({
       progress: pct,
       milestone,
       ...(Number(issue) > 0 ? { issue: Number(issue) } : {}),
+      ...(jalon ? { jalon } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
     };
     const tasks = task
@@ -752,6 +907,31 @@ function TaskDialog({
               onChange={(e) => setIssue(e.target.value.replace(/[^0-9]/g, ""))}
             />
           </Field>
+          {(jalons.length > 0 || jalon) && (
+            <Field
+              label="Jalon de la roadmap"
+              htmlFor="tache-jalon"
+              hint="sa fin estimée est comparée à l'échéance"
+            >
+              <Select
+                id="tache-jalon"
+                value={jalon}
+                onChange={(e) => setJalon(e.target.value)}
+                className="w-[240px]"
+              >
+                <option value="">Aucun</option>
+                {jalons.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.name}
+                    {j.end_on ? ` (fin estimée ${formatDay(j.end_on)})` : ""}
+                  </option>
+                ))}
+                {jalon && !jalons.some((j) => j.id === jalon) && (
+                  <option value={jalon}>{jalon} (jalon supprimé)</option>
+                )}
+              </Select>
+            </Field>
+          )}
         </div>
         <Field label="Notes" htmlFor="tache-notes">
           <Textarea

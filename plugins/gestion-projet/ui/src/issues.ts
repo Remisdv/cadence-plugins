@@ -3,7 +3,7 @@
  * issue ↔ PR et version d'une PR, formulaire « Nouvelle issue », contexte de « Créer des issues
  * depuis un document ». Fonctions pures, testées dans `issues.test.ts`.
  */
-import type { Issue, IssueType, PullRequest } from "./domain";
+import { needsTriage, type Issue, type IssueStatus, type IssueType, type PullRequest } from "./domain";
 import { isOpenPr } from "./planning";
 
 /* ---------- Tri ---------- */
@@ -182,10 +182,22 @@ export interface IssueComment {
   body: string;
 }
 
+/** Issue liée (sous-issue native ou bloqueur), telle que `get_issue` la rend. */
+export interface RelatedIssue {
+  number: number;
+  title: string;
+  state: "open" | "closed";
+  points?: number | null;
+}
+
 export interface IssueDetail extends Issue {
   created_at?: string | null;
   /** Absent quand l'issue n'a pas de commentaire. */
   comment_list?: IssueComment[];
+  /** Sous-issues natives (si l'issue en a). */
+  sub_issue_list?: RelatedIssue[];
+  /** Issues qui la bloquent (dépendances natives), ouvertes et fermées. */
+  blocked_by_list?: RelatedIssue[];
 }
 
 /** Paramètres de route de la vue `issue` : `{ repo, number }`, et la vue d'où l'on vient. */
@@ -317,4 +329,80 @@ export function documentContext(
 /** Nom affiché d'un fichier choisi (dernier segment du chemin, Windows compris). */
 export function fileName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+}
+
+/* ---------- Filtres rapides de la vue Issues ---------- */
+
+/**
+ * Filtre rapide : toutes, à trier (catégorie, story points ou priorité manquants), mes issues
+ * (assignées au compte connecté), relances dues (étape d'attente au-delà du délai).
+ */
+export type QuickFilter = "all" | "triage" | "mine" | "relance";
+
+export interface QuickContext {
+  /** Login du compte GitHub connecté (« Mes issues »). */
+  login: string | null;
+  /** Clés (`owner/name#n`) des issues dont la relance est due (`stage_ages`). */
+  overdue: ReadonlySet<string>;
+}
+
+export function matchesQuick(issue: Issue, quick: QuickFilter, ctx: QuickContext): boolean {
+  switch (quick) {
+    case "all":
+      return true;
+    case "triage":
+      return needsTriage(issue);
+    case "mine": {
+      const login = ctx.login?.toLowerCase();
+      return !!login && issue.assignees.some((a) => a.toLowerCase() === login);
+    }
+    case "relance":
+      return ctx.overdue.has(`${issue.repo}#${issue.number}`);
+  }
+}
+
+/** Libellés des filtres rapides, avec leur compte (« À trier (4) »). */
+export function quickFilters(
+  issues: readonly Issue[],
+  ctx: QuickContext,
+): { id: QuickFilter; label: string; count: number }[] {
+  const count = (q: QuickFilter) => issues.filter((i) => matchesQuick(i, q, ctx)).length;
+  const items: { id: QuickFilter; label: string; count: number }[] = [
+    { id: "all", label: "Toutes", count: issues.length },
+    { id: "triage", label: "À trier", count: count("triage") },
+  ];
+  if (ctx.login) items.push({ id: "mine", label: "Mes issues", count: count("mine") });
+  if (ctx.overdue.size > 0) {
+    items.push({ id: "relance", label: "Relances dues", count: count("relance") });
+  }
+  return items;
+}
+
+/** Modification groupée choisie dans la barre de sélection de la vue Issues. */
+export type BulkChange =
+  | { field: "status"; value: IssueStatus }
+  | { field: "category"; value: string | null }
+  | { field: "priority"; value: number }
+  | { field: "points"; value: number }
+  | { field: "milestone"; value: string | null }
+  | { field: "assignees"; value: string[] };
+
+/**
+ * Arguments d'`update_issue` d'une modification groupée : l'état « terminé » ferme l'issue, un
+ * autre état la rouvre si besoin ; les autres champs passent tels quels.
+ */
+export function bulkArgs(issue: Pick<Issue, "state">, change: BulkChange): Record<string, unknown> {
+  switch (change.field) {
+    case "status":
+      if (change.value === "done") return { state: "closed", state_reason: "completed" };
+      return issue.state === "closed"
+        ? { state: "open", state_reason: "reopened", status: change.value }
+        : { status: change.value };
+    case "category":
+      return { category: change.value ?? "" };
+    case "milestone":
+      return { milestone: change.value ?? "" };
+    default:
+      return { [change.field]: change.value };
+  }
 }

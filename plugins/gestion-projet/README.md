@@ -5,9 +5,10 @@ roadmap, planning, versions et pull requests, avec l'IA pour compléter, dévelo
 
 <img src="../../docs/captures/gestion-projet-issues.png" alt="Vue Issues : table groupée par domaine" width="840">
 
-Plugin officiel, groupe **Projet** du rail. Version 0.9.0. Il travaille directement sur vos dépôts
-GitHub : les issues, labels, milestones et pull requests restent la source de vérité, et toute
-l'équipe voit la même chose, dans Cadence comme sur GitHub.
+Plugin officiel, groupe **Projet** du rail. Version 0.10.0 ([nouveautés](CHANGELOG.md)). Il
+travaille directement sur le dépôt GitHub du projet : les issues, labels, milestones, sous-issues,
+dépendances et pull requests restent la source de vérité, et toute l'équipe voit la même chose,
+dans Cadence comme sur GitHub.
 
 ## Un cas réel : une app de listes de courses pour un client
 
@@ -36,7 +37,12 @@ Cadence met à jour les labels de l'issue sur GitHub.
 | **Livraison et exploitation** | #55 Mise en production de la V1                                          |
 
 Le menu **Affichage** change le regroupement (domaine, catégorie, état, version, priorité ou aucun),
-le tri (priorité, roadmap, numéro, activité) et les colonnes affichées.
+le tri (priorité, roadmap, numéro, activité) et les colonnes affichées. Au-dessus de la table, des
+filtres rapides isolent les issues **à trier** (sans catégorie, story points ou priorité), **mes
+issues** et les **relances dues**. On coche des issues pour les modifier par lot (catégorie, état,
+priorité, story points, version, « M'assigner ») ou les **trier avec l'IA**. Une issue bloquée par
+une autre (relation « Bloquée par » de GitHub) porte le badge « bloquée », et une issue découpée
+affiche l'avancement de ses sous-issues.
 
 <img src="../../docs/captures/gestion-projet-affichage.png" alt="Menu Affichage : regroupement, tri et colonnes" width="840">
 
@@ -49,6 +55,11 @@ sous l'étape montrent l'avancement. Les documents suivent le leur : À rédiger
 relecture → Validé → Diffusé.
 
 <img src="../../docs/captures/gestion-projet-issues-categories.png" alt="Échanges client filtrés, avec leurs étapes" width="840">
+
+Les étapes d'attente (Envoyé, En attente de réponse, Relancé, En relecture) affichent depuis combien
+de jours l'issue attend. Au-delà de cinq jours (réglable), le filtre « Relances dues » la remonte et
+sa fiche propose **Rédiger la relance** : l'IA prépare le message à partir de l'historique, et une
+fois la relance envoyée, l'issue passe à « Relancé » avec une note datée.
 
 Chaque passage d'étape est **historisé en commentaire** sur l'issue. Le mail de questions #37 (sur la
 volumétrie, le nombre de membres par liste et l'authentification) garde ainsi la trace de son envoi
@@ -76,6 +87,12 @@ le rythme réel et le retard, avec le kanban, le burndown et les conversations d
 
 <img src="../../docs/captures/gestion-projet-sprint.png" alt="Sprint en cours 0.6.0" width="840">
 
+La carte **Charge de l'équipe** compare les points assignés à chacun à sa capacité par sprint
+(réglée dans « Dépôt et équipe ») ; un clic sur une personne filtre le tableau. En tête d'écran,
+**Depuis votre dernière visite** résume ce qui a bougé : releases livrées, issues terminées, PR
+fusionnées, réponses du client, PR à la CI rouge. Les issues non estimées (qui comptent 3 SP) sont
+signalées avec « Estimer avec l'IA ».
+
 Sur ce sprint, l'IA implémente #2 en fond. #3 « Connexion par lien magique » attend sa revue : la PR
 #58 est verte (4/4), et **Relire** lance la relecture. Après votre accord, l'IA approuve, fusionne et
 ferme l'issue. Une PR dont la CI est rouge n'est jamais fusionnée.
@@ -93,8 +110,9 @@ le rythme réel de l'équipe.
 | <img src="../../docs/captures/gestion-projet-planning.png" alt="Planning" width="420"> | <img src="../../docs/captures/gestion-projet-pull-requests.png" alt="Pull requests" width="420"> |
 
 Le **Planning** est un Gantt libre : phases d'étude, de conception, de développement, de recette et
-de lancement, avec les personnes, les dépendances et l'avancement. « Planifier avec l'IA » le
-propose à partir des issues. **Pull requests** liste les PR avec leur CI, leurs revues, leur
+de lancement, avec les personnes, les dépendances et l'avancement. Deux lignes en tête y montrent
+les sprints et la fin estimée de chaque jalon ; une échéance liée à un jalon est signalée dès que
+le rythme réel la menace. « Planifier avec l'IA » le propose à partir des issues. **Pull requests** liste les PR avec leur CI, leurs revues, leur
 version et l'issue liée.
 
 ### 6. L'architecture et les maquettes sont dans le dépôt
@@ -125,7 +143,15 @@ décompressé. Les PDF, tableaux, images, Markdown et textes s'affichent directe
 y pioche d'elle-même (liste, recherche, lecture page par page) quand elle crée, complète, découpe ou
 propose des issues, et cite ses sources.
 
-### 7. Livrer une version
+### 7. Bilans et comités de pilotage
+
+« Bilan » sur un sprint terminé (ou « Rédiger le bilan » sur le bandeau d'une release livrée)
+rédige le bilan du sprint : livré, reporté, livraison, charge de l'équipe, points d'attention.
+« Rapport d'avancement » prépare le document d'un COPIL : météo du projet, jalons et dates
+estimées, échanges client en attente, risques et décisions à prendre. L'IA montre le document,
+l'ajuste avec vous, puis le range dans les documents du projet (`Comptes-rendus/`).
+
+### 8. Livrer une version
 
 La vue **Versions** suit chaque version : avancement en story points, PR fusionnées, jours restants,
 rythme requis, portée, notes de version et burndown. Elle indique aussi ce qui bloque encore la
@@ -141,7 +167,10 @@ tâche précise :
 
 | Action                                                     | Où                           | Ce qu'elle fait                                                           |
 | ---------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------- |
-| **Compléter l'issue**, **Découper l'issue**                | Issues, fiche d'issue        | précise le contexte et les critères d'acceptation, ou découpe en tâches   |
+| **Compléter l'issue**, **Découper l'issue**                | Issues, fiche d'issue        | précise le contexte et les critères d'acceptation, ou découpe en sous-issues GitHub |
+| **Trier avec l'IA**, **Estimer avec l'IA**                 | Issues, sprint               | propose catégorie, story points, priorité et type, applique après accord  |
+| **Rédiger la relance**                                     | Fiche d'issue en attente     | prépare la relance, puis passe l'issue à « Relancé »                      |
+| **Rédiger le bilan**, **Rapport d'avancement**             | Sprint                       | bilan d'un sprint ou rapport de COPIL, rangé dans les documents           |
 | **Implémenter**                                            | Issues, sprint               | code l'issue dans une copie de travail dédiée et ouvre une PR             |
 | **Développer le sprint**                                   | Sprint en cours              | enchaîne les issues du sprint                                             |
 | **Relire et valider**                                      | Sprint, colonne « En revue » | relit une ou plusieurs PR, puis approuve et fusionne après votre accord   |
@@ -168,9 +197,10 @@ brouillon.
 ## Données et réseau
 
 Le plugin ne contacte que l'API GitHub (`api.github.com`), avec la connexion GitHub de Cadence.
-Votre jeton reste au trousseau du système. Tout est enregistré dans le dépôt : catégories, sprints
-et jalons (labels, milestones, issue d'état), documents du projet (`docs/intern`). Seul un cache des
-documents déjà lus est gardé en local.
+Votre jeton reste au trousseau du système. Tout est enregistré dans le dépôt : catégories, sprints,
+jalons et capacités de l'équipe (labels, milestones, issue d'état), documents du projet
+(`docs/intern`), bilans et rapports compris. Seuls restent en local un cache des documents déjà
+lus et la date de votre dernière visite (synthèse « Depuis votre dernière visite »).
 
 ## Pour aller plus loin
 

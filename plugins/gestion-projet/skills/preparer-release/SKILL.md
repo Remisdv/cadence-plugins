@@ -17,8 +17,8 @@ proposées et les verdicts dans ton résultat, et commente les issues en échec.
 ## Contexte reçu
 
 `{ "repo": "<owner/name>", "version": "<titre du milestone>" }` (type de contexte `version`), ex.
-`{ "repo": "RemiSDV/cadence", "version": "0.1.2" }`. Sans `repo` (sélection « Tous les dépôts »),
-arrête-toi et signale qu'il faut lancer l'action depuis la version d'un dépôt.
+`{ "repo": "RemiSDV/cadence", "version": "0.1.2" }`. Sans `repo` (ancienne version
+de Cadence), arrête-toi et signale qu'il faut lancer l'action depuis la version d'un dépôt.
 
 Tu tournes dans un **dossier neutre** de Cadence, pas dans le dépôt : le code n'est accessible qu'à
 travers le worktree que te donne `cadence__repo_checkout` (cloné au besoin par Cadence, ouvert pour

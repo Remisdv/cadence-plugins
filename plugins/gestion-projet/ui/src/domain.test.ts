@@ -4,6 +4,13 @@ import { parse } from "smol-toml";
 import {
   aiLabel,
   architectureContext,
+  bilanContext,
+  needsTriage,
+  newsLines,
+  triageContext,
+  triageMissing,
+  waitingLabel,
+  type WhatsNew,
   conversationIssues,
   conversationStates,
   conversationStatus,
@@ -268,5 +275,79 @@ describe("actions : jamais d'un clic depuis la barre du plugin", () => {
       repo: "me/app",
       request: "Accueil",
     });
+  });
+});
+
+describe("suivi : bilans, tri, relances, quoi de neuf", () => {
+  it("construit les contextes de bilan et de tri", () => {
+    expect(bilanContext("me/app", "copil", "0.6.0")).toEqual({
+      type: "bilan",
+      repo: "me/app",
+      kind: "copil",
+    });
+    const group = sprintGroup("me/app", { number: 7, title: "0.6.0" });
+    expect(bilanContext("me/app", "sprint", "0.6.0", group)).toEqual({
+      type: "bilan",
+      repo: "me/app",
+      kind: "sprint",
+      version: "0.6.0",
+      group,
+    });
+    expect(triageContext("me/app", [5, 3, 5])).toEqual({
+      type: "triage",
+      repo: "me/app",
+      issues: [3, 5],
+    });
+    expect(triageContext("me/app", [])).toBeNull();
+  });
+
+  it("repère les issues à trier", () => {
+    const base = { state: "open" as const, category: "back-end", points: 3, estimate: null, priority: 2 };
+    expect(needsTriage(base)).toBe(false);
+    expect(needsTriage({ ...base, points: null })).toBe(true);
+    expect(needsTriage({ ...base, points: null, estimate: "M" })).toBe(false);
+    expect(needsTriage({ ...base, state: "closed", category: null })).toBe(false);
+    expect(triageMissing({ ...base, category: null, priority: null })).toEqual([
+      "catégorie",
+      "priorité",
+    ]);
+  });
+
+  it("dit depuis quand une étape attend", () => {
+    expect(waitingLabel(null)).toBeNull();
+    expect(waitingLabel(0)).toBe("depuis aujourd'hui");
+    expect(waitingLabel(1)).toBe("depuis 1 jour");
+    expect(waitingLabel(6)).toBe("depuis 6 jours");
+  });
+
+  it("résume les nouveautés, alertes en dernier", () => {
+    const news: WhatsNew = {
+      repo: "me/app",
+      since: "2026-11-20T00:00:00Z",
+      now: "2026-11-30T10:00:00Z",
+      total: 3,
+      closed: [{ number: 4, title: "Connexion" }, { number: 5, title: "Export" }],
+      opened: [],
+      answers: [{ number: 9, title: "Questions SSO" }],
+      merged: [],
+      failing: [{ number: 12, title: "feat: PDF" }],
+      to_review: [],
+      releases: [],
+    };
+    const lines = newsLines(news);
+    expect(lines.map((l) => l.label)).toEqual([
+      "2 issues terminées",
+      "1 réponse du client reçue",
+      "1 PR à la CI rouge",
+    ]);
+    expect(lines.at(-1)).toMatchObject({ tone: "red", kind: "pull" });
+  });
+
+  it("déclare les actions de suivi dans le manifeste", () => {
+    const m = parse(readFileSync(new URL("../../plugin.toml", import.meta.url), "utf8")) as any;
+    const action = (id: string) => m.actions.find((a: { id: string }) => a.id === id);
+    expect(action("rediger-bilan")).toMatchObject({ skill: "rediger-bilan", context: "bilan" });
+    expect(action("rediger-relance")).toMatchObject({ skill: "rediger-relance", context: "issue" });
+    expect(action("trier-issues")).toMatchObject({ skill: "trier-issues", context: "triage" });
   });
 });

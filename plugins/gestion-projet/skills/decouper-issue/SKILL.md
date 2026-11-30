@@ -1,6 +1,6 @@
 ---
 name: decouper-issue
-description: Découpe une issue GitHub trop grosse (plus de 13 story points, ou 8 et 13 quand elle regroupe plusieurs livrables) en sous-issues tenant chacune dans un sprint, créées dans la même version et reliées à l'issue d'origine par une liste de tâches. À utiliser depuis le bouton « Découper l'issue » ou quand une issue mélange plusieurs changements indépendants.
+description: Découpe une issue GitHub trop grosse (plus de 13 story points, ou 8 et 13 quand elle regroupe plusieurs livrables) en sous-issues tenant chacune dans un sprint, créées dans la même version et rattachées à l'issue d'origine comme sous-issues natives de GitHub (avec leurs dépendances), plus une liste de tâches. À utiliser depuis le bouton « Découper l'issue » ou quand une issue mélange plusieurs changements indépendants.
 ---
 
 # Découper une issue
@@ -9,8 +9,8 @@ Tu découpes une issue en sous-issues livrables séparément. Tu écris en fran�
 
 ## Contexte reçu
 
-`{ "repo": "<owner/name>", "issue": <numéro> }` (type de contexte `issue`). Sans `repo` (sélection « Tous les dépôts » : le contexte porte alors `repos`, la liste des dépôts
-suivis), demande à l'utilisateur sur quel dépôt travailler.
+`{ "repo": "<owner/name>", "issue": <numéro> }` (type de contexte `issue`). Sans `repo` (ancienne
+version de Cadence), demande à l'utilisateur sur quel dépôt travailler.
 Les sous-issues sont créées dans le même dépôt que l'issue d'origine.
 
 ## Outils
@@ -23,7 +23,7 @@ contexte.
 | `cadence__repo_checkout` | si besoin, worktree du dépôt pour lire le code (`{ "repo", "task": "issue-<numéro>" }` → `path`) |
 | `gestion-projet__get_issue` | lire l'issue d'origine (description, critères, version, type) |
 | `gestion-projet__list_issues` | vérifier qu'aucune issue existante ne couvre déjà une partie |
-| `gestion-projet__create_issue` | créer chaque sous-issue (`type`, `category`, `milestone`, `labels`) |
+| `gestion-projet__create_issue` | créer chaque sous-issue (`type`, `category`, `milestone`, `labels`), rattachée à l'origine (`parent`) et à ses bloqueurs (`blocked_by`) |
 | `gestion-projet__update_issue` | ajouter la liste des sous-issues à l'issue d'origine |
 | `gestion-projet__add_comment` | commenter le découpage |
 | `gestion-projet__docs_list` | documents du projet rangés dans le dépôt (cahier des charges, sujet, fiches de mission, données attendues, comptes-rendus…) : arborescence |
@@ -58,7 +58,14 @@ les chercher. Sans document, continue normalement.
      `## Critères d'acceptation` (cases `- [ ]`), reprenant les critères d'origine qui la
      concernent ;
    - les labels de domaine de l'origine, `points` (1, 2, 3, 5 ou 8) et `priority` : celle de
-     l'origine, ou 0 pour une sous-issue dont les autres dépendent.
+     l'origine, ou 0 pour une sous-issue dont les autres dépendent ;
+   - `parent` : le numéro de l'issue d'origine (sous-issue native de GitHub : l'avancement
+     s'affiche sur l'issue d'origine, dans Cadence comme sur GitHub) ;
+   - `blocked_by` : les sous-issues déjà créées dont elle dépend (crée-les dans l'ordre) ; le
+     remplissage des sprints attend qu'elles soient faites ou dans le même sprint.
+   Si la réponse porte des `warnings` (relations natives refusées, par exemple sur un GitHub
+   Enterprise ancien), écris la dépendance dans la description (« Dépend de #201 ») : le moteur
+   des sprints la lit aussi.
 4. Ajoute à la fin de la description d'origine (`update_issue`, `body` complet) :
 
    ```

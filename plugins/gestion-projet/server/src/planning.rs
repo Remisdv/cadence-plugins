@@ -68,6 +68,10 @@ pub struct Task {
     /// Issue GitHub liée, s'il y en a une.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issue: Option<u32>,
+    /// Jalon de la roadmap lié (identifiant, voir `roadmap`) : l'écran compare sa date de fin
+    /// estimée au rythme réel à l'échéance de la tâche et signale un dépassement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jalon: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
 }
@@ -248,6 +252,7 @@ mod tests {
             progress: 0,
             milestone: false,
             issue: None,
+            jalon: None,
             notes: String::new(),
         }
     }

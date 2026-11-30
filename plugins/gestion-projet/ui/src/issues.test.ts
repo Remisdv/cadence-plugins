@@ -20,6 +20,8 @@ import {
   withCreated,
   type IssueForm,
 } from "./issues";
+import { bulkArgs, matchesQuick, quickFilters } from "./issues";
+import type { Issue } from "./domain";
 import { compareVersions } from "./planning";
 
 const it_ = (number: number, priority: number | null, extra: Record<string, unknown> = {}) => ({
@@ -345,5 +347,72 @@ describe("détail d'issue : « Relire » seulement avec une PR ouverte", () => {
 
   it("laisse « Relire » chercher la PR si la liste n'a pas pu être lue", () => {
     expect(reviewBlockReason(null, "failed", 0)).toBeNull();
+  });
+});
+
+describe("filtres rapides et modifications groupées", () => {
+  const issue = (n: number, extra: Partial<Issue>): Issue => ({
+    repo: "me/app",
+    number: n,
+    title: `Issue ${n}`,
+    state: "open",
+    status: "todo",
+    type: "feat",
+    estimate: null,
+    points: 3,
+    priority: 2,
+    category: "back-end",
+    labels: [],
+    milestone: null,
+    assignees: [],
+    author: null,
+    comments: 0,
+    url: "",
+    updated_at: null,
+    ...extra,
+  });
+  const issues = [
+    issue(1, {}),
+    issue(2, { points: null }),
+    issue(3, { assignees: ["Alice"] }),
+    issue(4, { category: null, assignees: ["bob"] }),
+  ];
+  const ctx = { login: "alice", overdue: new Set(["me/app#1"]) };
+
+  it("filtre à trier, mes issues et relances dues", () => {
+    const pick = (q: "all" | "triage" | "mine" | "relance") =>
+      issues.filter((i) => matchesQuick(i, q, ctx)).map((i) => i.number);
+    expect(pick("all")).toEqual([1, 2, 3, 4]);
+    expect(pick("triage")).toEqual([2, 4]);
+    expect(pick("mine")).toEqual([3]);
+    expect(pick("relance")).toEqual([1]);
+    expect(quickFilters(issues, ctx).map((f) => `${f.label} ${f.count}`)).toEqual([
+      "Toutes 4",
+      "À trier 2",
+      "Mes issues 1",
+      "Relances dues 1",
+    ]);
+    // Sans compte connu ni relance : seulement « Toutes » et « À trier ».
+    expect(quickFilters(issues, { login: null, overdue: new Set() })).toHaveLength(2);
+  });
+
+  it("traduit une modification groupée en arguments d'update_issue", () => {
+    const open = { state: "open" as const };
+    const closed = { state: "closed" as const };
+    expect(bulkArgs(open, { field: "status", value: "done" })).toEqual({
+      state: "closed",
+      state_reason: "completed",
+    });
+    expect(bulkArgs(closed, { field: "status", value: "doing" })).toEqual({
+      state: "open",
+      state_reason: "reopened",
+      status: "doing",
+    });
+    expect(bulkArgs(open, { field: "category", value: null })).toEqual({ category: "" });
+    expect(bulkArgs(open, { field: "milestone", value: "0.6.0" })).toEqual({ milestone: "0.6.0" });
+    expect(bulkArgs(open, { field: "points", value: 5 })).toEqual({ points: 5 });
+    expect(bulkArgs(open, { field: "assignees", value: ["alice"] })).toEqual({
+      assignees: ["alice"],
+    });
   });
 });

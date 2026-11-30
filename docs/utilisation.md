@@ -42,30 +42,32 @@ Présentation : [README](../README.md). Utilisation de l'app elle-même :
 
 ## 2. Gestion de projet
 
-Gestion de projet pilote un ou plusieurs dépôts GitHub. Il apparaît dans le groupe **Projet** du
-rail.
+Gestion de projet pilote le dépôt GitHub de votre projet : tout ce qu'il gère (catégories,
+sprints, roadmap, documents) est enregistré dans ce dépôt et partagé par l'équipe. Il apparaît dans
+le groupe **Projet** du rail.
 
 ### Démarrer
 
 1. **Connecter GitHub** : Réglages › Dépôts GitHub › « Se connecter avec GitHub » (compte de la
    CLI `gh`, navigateur, code d'appairage ou jeton personnel).
-2. **Choisir des dépôts** : le bouton apparaît sur chaque écran tant qu'aucun dépôt n'est suivi.
-   Collez `propriétaire/nom` ou choisissez parmi les dépôts de votre compte.
-3. Le **sélecteur** en haut de la barre du plugin passe d'un dépôt à l'autre, ou affiche
-   « Tous les dépôts ».
+2. **Choisir le dépôt** : le **sélecteur** en haut de la barre du plugin liste vos dépôts GitHub ;
+   choisissez celui du projet, ou créez-en un depuis ce même sélecteur.
+3. **Dépôt et équipe** : invitez les membres de l'équipe par leur login GitHub et indiquez la
+   capacité de chacun par sprint (en story points), pour suivre la charge sur l'écran Sprint.
 
-<img src="captures/gestion-projet-depots.png" alt="Dépôts suivis" width="840">
+<img src="captures/gestion-projet-depots.png" alt="Dépôt et équipe" width="840">
 
 ### Les écrans
 
 | Écran               | À quoi il sert                                                                                                                          |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Sprint en cours** | « Démarrer le projet » (durée et capacité des sprints), tableau des tâches par état, burndown, tâches à relire, conversations du sprint |
-| **Issues**          | table groupée par catégorie, état, version ou priorité ; modification en ligne ; « Nouvelle issue », « Depuis un document »             |
+| **Sprint en cours** | « Démarrer le projet » (durée et capacité des sprints), tableau des tâches par état, burndown, charge de l'équipe, tâches à relire, conversations du sprint, « Depuis votre dernière visite », « Rapport d'avancement » |
+| **Issues**          | table groupée par catégorie, état, version ou priorité ; modification en ligne ou par lot ; filtres « À trier », « Mes issues », « Relances dues » ; « Nouvelle issue », « Depuis un document » |
 | **Catégories**      | domaines et catégories qui rangent les issues                                                                                           |
 | **Roadmap**         | jalons, avancement et date de fin estimée, « Proposer des issues »                                                                      |
-| **Planning**        | diagramme de Gantt libre (phases, personnes, dépendances), « Planifier avec l'IA »                                                      |
+| **Planning**        | diagramme de Gantt libre (phases, personnes, dépendances), avec les sprints et la fin estimée des jalons ; « Planifier avec l'IA »      |
 | **Versions**        | versions ouvertes et livrées, notes de version, « Préparer la release »                                                                 |
+| **Documents**       | documents du projet rangés dans le dépôt (cahier des charges, comptes rendus, bilans…), lus par l'IA                                   |
 | **Architecture**    | services et couches du projet, « Adapter le code à l'architecture »                                                                     |
 | **Designs**         | maquettes Claude Design, « Créer des issues depuis ce design »                                                                          |
 | **Pull requests**   | PR ouvertes et fermées, CI, revues, « Relire les PR »                                                                                   |
@@ -82,6 +84,26 @@ un sprint correspond à une version, il se remplit dans l'ordre de la roadmap et
 capacité s'ajuste au rythme réel. Vous pouvez mettre en pause, changer la durée ou clore un sprint
 en avance.
 
+Une issue bloquée par une autre (relation « Bloquée par » de GitHub, ou « Dépend de #12 » dans sa
+description) attend que celle-ci soit faite ou dans le même sprint. Une issue sans story points
+compte pour 3 : l'écran Sprint le signale et propose de les estimer avec l'IA.
+
+### Suivre le projet au quotidien
+
+- **Depuis votre dernière visite** (écran Sprint) : releases livrées, issues terminées, PR
+  fusionnées, réponses du client reçues, nouvelles issues, PR à la CI rouge ou en attente de revue.
+  « Marquer comme vu » repart de maintenant.
+- **Charge de l'équipe** (écran Sprint) : points assignés à chacun face à sa capacité ; un clic sur
+  une personne filtre le tableau du sprint.
+- **Relances** : les échanges client et les documents en relecture affichent depuis combien de
+  jours ils attendent ; au-delà du délai (5 jours par défaut, réglable), le filtre « Relances
+  dues » les regroupe et la fiche de l'issue propose « Rédiger la relance ».
+- **Modifications par lot** (écran Issues) : cochez des issues pour changer leur catégorie, leur
+  état, leur priorité, leurs story points ou leur version, vous les assigner, ou les trier avec
+  l'IA.
+- **Planning** : liez une échéance du Gantt à un jalon de la Roadmap ; si la fin estimée du jalon
+  la dépasse, l'écran le signale.
+
 ### Les actions de l'IA
 
 Les boutons lancent l'IA sur une tâche précise. Certaines actions ouvrent une conversation dans le
@@ -96,6 +118,13 @@ chat, d'autres travaillent en fond.
   l'issue. Une PR dont la CI est rouge n'est jamais fusionnée.
 - **Proposer des issues** (Roadmap), **Planifier avec l'IA** (Planning), **Préparer la release**
   (Versions), **Créer des issues depuis un document** ou **depuis un design**.
+- **Trier avec l'IA** (Issues) et **Estimer avec l'IA** (Sprint) : propose catégorie, story points,
+  priorité et type des issues incomplètes, puis les applique après votre accord.
+- **Rédiger le bilan** (sprint terminé) et **Rapport d'avancement** (Sprint) : rédigent le bilan
+  d'un sprint ou le rapport pour un comité de pilotage, puis le rangent dans les documents du projet
+  après votre accord.
+- **Rédiger la relance** (fiche d'une issue en attente) : prépare le message à envoyer ; une fois
+  envoyé, l'issue passe à « Relancé » avec une note datée.
 
 L'IA ne pousse jamais sur la branche par défaut ; les pull requests et les releases sont créées en
 brouillon. Les conversations lancées depuis un sprint se retrouvent dans « Conversations du

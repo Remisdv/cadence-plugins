@@ -17,6 +17,7 @@ import {
   type RoadmapSprint,
   type SprintRecord,
   type Version,
+  type Workload,
 } from "./domain";
 
 /* ---------- Formats ---------- */
@@ -680,4 +681,54 @@ export function closeChecks(issues: Issue[], pulls: PullRequest[]): CloseCheck[]
     );
   }
   return checks;
+}
+
+/* ---------- Charge de l'équipe ---------- */
+
+/** Filtre du tableau du sprint par personne : un login, `""` pour les issues non assignées. */
+export type AssigneeFilter = string | null;
+
+/** Issues d'une personne (`""` : non assignées) ; tout le sprint sans filtre. */
+export function filterByAssignee<T extends Pick<Issue, "assignees">>(
+  issues: readonly T[],
+  filter: AssigneeFilter,
+): T[] {
+  if (filter === null) return [...issues];
+  if (filter === "") return issues.filter((i) => i.assignees.length === 0);
+  const login = filter.toLowerCase();
+  return issues.filter((i) => i.assignees.some((a) => a.toLowerCase() === login));
+}
+
+/**
+ * Jauge de charge d'une personne : points assignés face à sa capacité (sinon, part des points du
+ * sprint), en ambre au-delà de la capacité restante.
+ */
+export function workloadMeter(
+  row: Workload,
+  totalPoints: number,
+): { label: string; value: string; percent: number; tone: ProgressTone; title: string } {
+  const name = row.login ?? "Non assignées";
+  const done = row.points - row.open_points;
+  if (row.capacity != null && row.capacity > 0) {
+    return {
+      label: name,
+      value: `${row.points} / ${row.capacity} SP`,
+      percent: Math.min(100, (row.points / row.capacity) * 100),
+      tone: row.over > 0 ? "amber" : "blue",
+      title:
+        row.over > 0
+          ? `${row.open_points} SP ouverts pour ${Math.max(0, row.capacity - done)} SP de capacité restante : ${row.over} SP de trop`
+          : `${row.open_points} SP ouverts, ${done} SP livrés, capacité ${row.capacity} SP par sprint`,
+    };
+  }
+  return {
+    label: name,
+    value: `${row.points} SP`,
+    percent: totalPoints > 0 ? (row.points / totalPoints) * 100 : 0,
+    tone: row.login === null ? "neutral" : "tx2",
+    title:
+      row.login === null
+        ? `${plural(row.issues, "issue")} sans personne assignée`
+        : `${plural(row.issues, "issue")}, ${row.open_points} SP ouverts (capacité non renseignée)`,
+  };
 }

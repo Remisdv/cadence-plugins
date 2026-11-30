@@ -55,6 +55,8 @@ pub struct Repo {
     pub blocked_by: HashMap<u64, Vec<u64>>,
     /// Événements d'issue (`labeled`, `unlabeled`), par numéro, dans l'ordre.
     pub events: HashMap<u64, Vec<Value>>,
+    /// CI rouge : chaque commit porte un check « tests » terminé en échec.
+    pub failing_checks: bool,
 }
 
 impl Repo {
@@ -91,6 +93,7 @@ impl Repo {
             sub_issues: HashMap::new(),
             blocked_by: HashMap::new(),
             events: HashMap::new(),
+            failing_checks: false,
         }
     }
 
@@ -666,6 +669,12 @@ impl Repo {
             ("GET", ["actions", "workflows"]) => {
                 (200, json!({ "total_count": self.workflows, "workflows": [] }))
             }
+            ("GET", ["commits", _, "check-runs"]) if self.failing_checks => (
+                200,
+                json!({ "total_count": 1, "check_runs": [
+                    { "name": "tests", "status": "completed", "conclusion": "failure" }
+                ] }),
+            ),
             ("GET", ["commits", _, "check-runs"]) => (200, json!({ "total_count": 0, "check_runs": [] })),
             ("GET", ["commits", _, "status"]) => (
                 200,

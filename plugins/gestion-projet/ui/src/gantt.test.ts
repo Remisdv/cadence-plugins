@@ -7,6 +7,7 @@ import {
   ganttRows,
   initials,
   isWeekend,
+  jalonAlerts,
   mondayOf,
   monthBands,
   shiftTask,
@@ -94,5 +95,34 @@ describe("planning (Gantt)", () => {
     expect(uniqueId("Étude de marché", ["etude-de-marche"])).toBe("etude-de-marche-2");
     expect(uniqueId("!!!", [])).toBe("tache");
     expect(initials("Rémi Lhuillier")).toBe("RL");
+  });
+});
+
+describe("planning relié à la roadmap", () => {
+  const jalon = (id: string, end_on: string | null, end_late: string | null, status = "planned") => ({
+    id,
+    name: id.toUpperCase(),
+    end_on,
+    end_early: end_on,
+    end_late,
+    status: status as "planned" | "done",
+  });
+
+  it("signale les jalons estimés après l'échéance du planning", () => {
+    const tasks = [
+      { ...task("mep", "Lancement", "2026-12-15", "2026-12-15"), milestone: true, jalon: "v1" },
+      { ...task("demo", "Recette", "2026-12-01", "2026-12-05"), jalon: "beta" },
+      { ...task("libre", "Étude", "2026-11-01", "2026-11-10") },
+      { ...task("fini", "Étude", "2026-11-01", "2026-11-10"), jalon: "mvp" },
+    ];
+    const alerts = jalonAlerts(tasks, [
+      jalon("v1", "2026-12-22", "2027-01-05"),
+      jalon("beta", "2026-12-03", "2026-12-12"),
+      jalon("mvp", "2026-11-20", "2026-11-25", "done"),
+    ]);
+    expect(alerts.map((a) => [a.task.id, a.level, a.days])).toEqual([
+      ["mep", "late", 7],
+      ["demo", "risk", 7],
+    ]);
   });
 });

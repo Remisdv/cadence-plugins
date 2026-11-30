@@ -4,22 +4,26 @@
 > Ce document est la référence technique du plugin (écrans, actions, outils, données).
 
 Plugin officiel de Cadence (catégorie **Projet**) : issues GitHub, kanban, roadmap, sprints,
-versions et pull requests de vos **dépôts suivis**, et des **skills** qui remplacent les anciens
-agents de Cadence.
+versions, pull requests et documents du **dépôt actif**, et des **skills** qui remplacent les
+anciens agents de Cadence. Le plugin travaille dans un seul dépôt à la fois : tout ce qu'il gère y
+est enregistré.
 
 ## Configuration
 
-Le plugin déclare `services = ["repos"]` : Cadence fournit la connexion GitHub, la liste des dépôts
-suivis et le sélecteur de dépôt en tête de la barre du plugin. Le plugin n'a plus de secret propre.
+Le plugin déclare `services = ["repos"]` : Cadence fournit la connexion GitHub, les dépôts suivis
+(le dépôt actif et les récents) et le sélecteur de dépôt en tête de la barre du plugin. Le plugin
+n'a plus de secret propre.
 
 - **Connexion GitHub** (gh CLI, navigateur, code d'appairage ou jeton personnel) : gérée par Cadence,
   dans l'onboarding ou les réglages ; le jeton reste au trousseau et arrive au serveur en
   `CADENCE_GITHUB_TOKEN`.
-- **Dépôts suivis** : choisis à l'onboarding par l'étape du service `repos` de Cadence (le plugin
-  n'ajoute pas d'étape `[[setup]]`, qui faisait doublon), puis dans Réglages › Dépôts. Sans dépôt
-  suivi, « Choisir des dépôts » ouvre la route cachée `setup-depots`, qui propose les dépôts du
-  compte et ajoute ou retire des dépôts avec `cadence.repos.follow` / `unfollow`. Le serveur reçoit la liste en
-  `CADENCE_REPOS`, puis `notifications/cadence/repos` à chaque changement.
+- **Dépôt actif** : choisi à l'onboarding par l'étape du service `repos` de Cadence (le plugin
+  n'ajoute pas d'étape `[[setup]]`, qui faisait doublon), puis dans le sélecteur de la barre du
+  plugin, qui liste les dépôts du compte et permet d'en créer un (`create_repo`). L'écran
+  « Dépôt et équipe » (`setup-depots`) change de dépôt (`cadence.repos.select`), invite des
+  collaborateurs et règle la capacité de chacun par sprint. Une sélection « Tous les dépôts »
+  d'une ancienne version de Cadence est ramenée au premier dépôt suivi. Le serveur reçoit les
+  dépôts suivis en `CADENCE_REPOS`, puis `notifications/cadence/repos` à chaque changement.
 - **Réglages globaux** (`settings.schema.json`, reçus en `CADENCE_SETTINGS` puis
   `notifications/cadence/settings`) :
 
@@ -28,6 +32,8 @@ suivis et le sélecteur de dépôt en tête de la barre du plugin. Le plugin n'a
   | `tag_prefix`         | `v`      | préfixe des tags de version (`v0.1.2`)                            |
   | `sprint_length_days` | `14`     | durée d'un nouveau sprint                                         |
   | `merge_method`       | `squash` | fusion des PR par l'IA (`squash`, `merge` ou `rebase`), « Relire et valider » compris |
+  | `documents_dir`      | `docs/intern` | dossier des documents du projet dans le dépôt (branche par défaut)          |
+  | `relance_days`       | `5`      | jours d'attente d'une étape d'attente avant qu'une relance soit proposée          |
 
 - **Dépendances externes** : celles du service `repos`, que le plugin ne redéclare pas — `git`
   (requis, pour cloner et préparer les worktrees) et `gh` (optionnel, connecté, pour réutiliser
@@ -41,26 +47,29 @@ l'ancien `estimate/S|M|L|XL` est encore lu), priorité `priority/0` (socle) puis
 urgente) à `priority/5`, catégorie `cat/<id>` (domaine › catégorie, voir « Catégories ») et,
 pour les domaines à pipeline, étape `etape/<id>` ; une version est
 un milestone semver, **daté = sprint**, **sans date = palier** de roadmap dont les thèmes sont les
-éléments de liste de la description.
+éléments de liste de la description. Les **relations natives** de GitHub sont lues et écrites :
+sous-issues (issue parente) et dépendances « blocked by » (voir « Relations natives ») ; un **type
+natif** d'organisation (« Bug », « Feature », « Task »…) donne le type quand aucun label `type/*`
+n'est posé.
 
 ## Écrans
 
-Les vues suivent le sélecteur de Cadence (`cadence.repos.selection()` / `onChange`) : un dépôt, ou
-« Tous les dépôts » pour une vue agrégée avec une colonne dépôt.
+Les vues suivent le dépôt actif du sélecteur de Cadence (`cadence.repos.selection()` / `onChange`).
 
 | Vue                             | Section        | État                                                                                                                                                                                                   |
 | ------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Sprint en cours (`sprint`)      | Pilotage       | « Démarrer le projet », barre des sprints automatiques (pause, durée confirmée — prochain sprint ou sprint en cours —, « Clore le sprint » en avance, capacité), KPI, kanban par état, burndown et progression **en story points**, sprints terminés et leur livraison (`sprint_summary`, `project_*`) ; « Ajouter des issues » (carnet dans l'ordre de la roadmap, cases ou glisser sur le tableau) et retrait d'une carte « À faire » (`sprint_backlog`, `sprint_issues`) ; colonne « En revue » sélectionnable (« Relire », « Relire la sélection (n) »), PR de chaque tâche retrouvée même vers `release/x` ; **Conversations du sprint** ; un sprint par dépôt en mode « Tous les dépôts » (un seul dépôt suivi : il est pris d'office) |
-| Issues (`issues`)               | Pilotage       | table groupée façon Monday / Jira : arbre des catégories à gauche (domaine › catégorie, compteurs, filtre, « Gérer les catégories »), groupes repliables à la couleur du domaine (nombre, story points, répartition des états), regroupement par domaine, catégorie, état, version ou priorité et tri (priorité, roadmap, numéro, activité) dans le menu « Affichage », colonnes à afficher, recherche ; catégorie, état, étape et priorité modifiables dans la cellule (`update_issue`), un changement d'étape demandant une note historisée en commentaire ; mode « Tous les dépôts », « Nouvelle issue » (catégorie comprise, préremplie depuis « Ajouter une issue » d'un groupe), « Depuis un document », « Compléter » et « Implémenter » au survol |
+| Sprint en cours (`sprint`)      | Pilotage       | « Démarrer le projet », barre des sprints automatiques (pause, durée confirmée — prochain sprint ou sprint en cours —, « Clore le sprint » en avance, capacité), KPI, kanban par état, burndown et progression **en story points**, sprints terminés et leur livraison (`sprint_summary`, `project_*`) ; « Ajouter des issues » (carnet dans l'ordre de la roadmap, cases ou glisser sur le tableau) et retrait d'une carte « À faire » (`sprint_backlog`, `sprint_issues`) ; colonne « En revue » sélectionnable (« Relire », « Relire la sélection (n) »), PR de chaque tâche retrouvée même vers `release/x` ; **Conversations du sprint** ; **Depuis votre dernière visite** (`whats_new`) ; **Charge de l'équipe** (`sprint_summary.workload`, clic = filtre du tableau) ; bandeau des issues non estimées avec « Estimer avec l'IA » (`trier-issues`) ; « Rapport d'avancement » (COPIL), « Bilan » d'un sprint terminé et « Rédiger le bilan » d'une release livrée (`rediger-bilan`) |
+| Issues (`issues`)               | Pilotage       | table groupée façon Monday / Jira : arbre des catégories à gauche (domaine › catégorie, compteurs, filtre, « Gérer les catégories »), groupes repliables à la couleur du domaine (nombre, story points, répartition des états), regroupement par domaine, catégorie, état, version ou priorité et tri (priorité, roadmap, numéro, activité) dans le menu « Affichage », colonnes à afficher, recherche ; catégorie, état, étape et priorité modifiables dans la cellule (`update_issue`), un changement d'étape demandant une note historisée en commentaire ; **filtres rapides** « À trier » (catégorie, story points ou priorité manquants), « Mes issues » (`get_account`), « Relances dues » (`stage_ages`) ; **cases à cocher** et barre des modifications groupées (catégorie, état, priorité, SP, version, « M'assigner », « Trier avec l'IA ») ; indicateurs « bloquée », sous-issues faites / total, « à trier », jours d'attente de l'étape ; « Nouvelle issue » (catégorie comprise, préremplie depuis « Ajouter une issue » d'un groupe), « Depuis un document », « Compléter » et « Implémenter » au survol |
 | Catégories (`categories`)       | Pilotage       | taxonomie du dépôt : domaines, catégories et pipelines livrés (masquables), catégories et domaines ajoutés par l'équipe (couleur, pipeline facultatif), enregistrés dans l'état partagé (`save_categories`) |
-| Issue (`issue`, cachée)         | —              | détail ouvert depuis les listes, le kanban, la Roadmap et les Versions : description et commentaires rendus, version, jalon, labels, estimation, priorité, PR liées ; « Implémenter », « Relire », « Compléter », « Ouvrir sur GitHub » |
+| Issue (`issue`, cachée)         | —              | détail ouvert depuis les listes, le kanban, la Roadmap et les Versions : description et commentaires rendus, version, jalon, labels, estimation, priorité, type natif, issue parente, sous-issues et bloqueurs (relations natives), attente de l'étape et « Rédiger la relance » (`rediger-relance`), PR liées ; « Implémenter », « Relire », « Compléter », « Ouvrir sur GitHub » |
 | Roadmap (`roadmap`)             | Planification  | jalons : frise sur les sprints passés et prévus, carte par jalon (avancement, fin estimée et fourchette, issues triées par priorité, sprint ou numéro), nouveau jalon, ranger des issues, « Proposer des issues », « Mettre dans le sprint en cours » (`sprint_issues` : confirmation, puis issues ajoutées et refusées) ; issues sans jalon |
-| Planning (`planning`)           | Planification  | Gantt libre (étude, conception, développement, recette…) : phases, personnes, dépendances, avancement, jalons-dates ; glisser une barre ou ses bords, « Planifier avec l'IA » |
+| Planning (`planning`)           | Planification  | Gantt libre (étude, conception, développement, recette…) : phases, personnes, dépendances, avancement, jalons-dates ; glisser une barre ou ses bords, « Planifier avec l'IA » ; lignes de tête des **sprints** et des **fins estimées des jalons** (`roadmap`), tâche liée à un jalon et alerte quand sa fin estimée dépasse l'échéance |
 | Versions (`versions`)           | Planification  | liste des versions ouvertes et livrées ; détail : KPI, portée, notes de version, PR, release, burndown, conditions de clôture, « Clôturer la version » (`update_milestone`) et « Préparer la release » |
+| Documents (`documents`)         | Conception     | documents du projet (dossier `documents_dir`) : dossiers, dépôt par sélecteur ou glisser-déposer (ZIP décompressé), visionneuse PDF, tableaux, images, Markdown, texte ; lus par l'IA (`docs_*`), qui y range aussi bilans et rapports (`docs_write`) |
 | Architecture (`architecture`)   | Conception     | système (services et liens, schéma automatique) puis couches d'un service (rôles, dépendances autorisées, règles, conventions) ; modèles prêts ; enregistrement par PR ; « Adapter le code » |
 | Designs (`designs`)             | Conception     | designs de Claude Design : ajout par lien claude.ai (import par l'IA), visionneuse des pages, « Créer des issues depuis ce design » |
 | Pull requests (`pull-requests`) | Code           | PR ouvertes / fermées, CI, revues, version (milestone ou branche cible `release/<version>`), +/−, issue liée (« Closes » ou branche `<type>/<n>-…`) ; détail (description, checks, revues, fichiers) et « Prête pour la revue » (`mark_pull_request_ready`)                                                     |
-| Dépôts suivis (`setup-depots`, cachée) | —       | dépôts suivis, dépôts du compte à suivre                                                                                                                                                               |
+| Dépôt et équipe (`setup-depots`) | Dépôt        | dépôt actif (dépôts du compte, création), collaborateurs et invitations, **capacité par sprint** de chacun (`team_save`) |
 
 Paramètres de route de `versions` : `{ "repo", "version" }` ouvre le détail d'une version (liens
 depuis la Roadmap et le Sprint en cours). Route `issue` : `{ "repo", "number", "from"? }`
@@ -69,16 +78,16 @@ depuis la Roadmap et le Sprint en cours). Route `issue` : `{ "repo", "number", "
 
 ```sh
 pnpm --dir plugins/gestion-projet/ui dev   # hors de Cadence, avec des données d'exemple
-# ?view=sprint|roadmap|versions|pull-requests|setup-depots ; &version=0.1.2 : détail d'une version
-# ?view=issue&number=156 : détail d'une issue
-# ?repo=all : « Tous les dépôts »
+# ?view=sprint|issues|roadmap|planning|versions|documents|pull-requests|setup-depots
+# &version=0.1.2 : détail d'une version ; ?view=issue&number=156 : détail d'une issue
 ```
 
 ## Actions et skills
 
 Le contexte d'une action porte toujours le dépôt concerné (`repo`, celui de l'issue ou de la
 version) et `type`, égal au type de contexte que l'action déclare (`issue`, `version`, `jalon`,
-`design`, `review`, `document`, `sprint`, `pulls`, `architecture`, `planning`, `demande-design`) :
+`design`, `review`, `document`, `sprint`, `pulls`, `architecture`, `planning`, `demande-design`,
+`bilan`, `triage`) :
 Cadence refuse sinon de la lancer. **Toutes les actions déclarent un type** : Cadence ne met dans la
 barre du plugin que les actions sans contexte, qui partiraient d'un clic sans dépôt ni choix (un
 tour d'IA lancé par erreur). Chacune part donc de sa vue, après une boîte de choix quand il faut
@@ -99,6 +108,9 @@ choisir quelque chose (PR à relire, demande de design, document).
 | Créer un design     | `creer-design`      | chat | `{ "type": "demande-design", "repo", "request", "design"? }` (boîte de demande ; `design` pour modifier) | — |
 | Adapter le code à l'architecture | `adapter-architecture` | chat | `{ "type": "architecture", "repo", "service"? }` (page Architecture) | — |
 | Préparer la release | `preparer-release`  | fond | `{ "type": "version", "repo", "version" }` | déploiement |
+| Rédiger le bilan    | `rediger-bilan`     | chat | `{ "type": "bilan", "repo", "kind": "sprint" \| "copil", "version"?, "group"? }` (« Bilan » d'un sprint terminé, « Rédiger le bilan » d'une release livrée, « Rapport d'avancement » de l'écran Sprint) | — |
+| Rédiger la relance  | `rediger-relance`   | chat | `{ "type": "issue", "repo", "issue": 37 }` (fiche d'une issue à une étape d'attente) | — |
+| Trier les issues    | `trier-issues`      | chat | `{ "type": "triage", "repo", "issues": [12, 15] }` (« Trier avec l'IA » de la vue Issues, « Estimer avec l'IA » de l'écran Sprint) | — |
 
 ### Conversations du sprint
 
@@ -135,7 +147,8 @@ en brouillon.
 
 ## Outils MCP (`gestion-projet__<outil>`)
 
-Tous les outils de dépôt prennent `repo` (`owner/name`), qui doit être un dépôt suivi.
+Tous les outils de dépôt prennent `repo` (`owner/name`), qui doit être un dépôt suivi (en pratique,
+le dépôt actif).
 
 Chaque outil porte ses annotations MCP : `readOnlyHint: true` pour les lectures (`get_*`, `list_*`,
 `sprint_summary`, `sprint_backlog`, `roadmap`, `planning_get`, `architecture_get`,
@@ -145,10 +158,12 @@ planning) et `idempotentHint`.
 
 | Outil                                                 | État                                                                                                                                                         |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `get_account`, `list_account_repos` (réservés à l'UI) | ✓ compte connecté, dépôts du compte à suivre                                                                                                                 |
+| `get_account`, `list_account_repos`, `create_repo` (réservés à l'UI) | ✓ compte connecté, dépôts du compte, création d'un dépôt (privé par défaut)                                                    |
+| `list_collaborators`, `invite_collaborator`, `remove_collaborator` (réservés à l'UI) | ✓ équipe du dépôt (avec la capacité de chacun et `team`), invitations par login GitHub, retrait |
+| `team_save`                                           | ✓ équipe : login et capacité par sprint en story points, rangés dans l'issue d'état (`team`) ; logins validés, 200 SP au plus |
 | `get_repository`                                      | ✓ branche par défaut, préfixe de tag, `sprint_length_days` (durée réelle des sprints automatiques une fois démarrés, sinon le réglage), `sprints` (version, branche de release, durée, échéance du sprint en cours) |
 | `list_issues`                                         | ✓ `repo` absent : tous les dépôts suivis (chaque issue porte `repo`, erreurs par dépôt dans `errors`)                                                        |
-| `get_issue`, `create_issue`, `update_issue`           | ✓ API REST GitHub ; une issue porte `sprint` (n° du milestone daté, sinon `null`) ; `update_issue` avec `state: closed` retire le label `status/*` (terminé) |
+| `get_issue`, `create_issue`, `update_issue`           | ✓ API REST GitHub ; une issue porte `sprint` (n° du milestone daté, sinon `null`), et selon GitHub `native_type`, `parent`, `sub_issues` (`{ total, completed }`) et `blocked` (bloqueurs ouverts) ; `update_issue` avec `state: closed` retire le label `status/*` (terminé) ; `create_issue` prend `parent` et `blocked_by`, `update_issue` `parent`, `add_blocked_by` et `remove_blocked_by` (relations natives ; une relation refusée est rendue dans `warnings` sans annuler l'écriture) ; `get_issue` rend aussi `sub_issue_list`, `blocked_by` et `blocked_by_list` |
 | `add_comment`                                         | ✓                                                                                                                                                            |
 | `list_categories`, `save_categories`                  | ✓ taxonomie domaine › catégorie (défauts de `server/src/categories.json` plus la personnalisation du dépôt, rangée dans l'issue d'état) ; `create_issue` / `update_issue` prennent `category` (label `cat/<id>`), `update_issue` prend aussi `stage` (label `etape/<id>`) et `stage_note`, historisés par un commentaire |
 | `list_milestones`                                     | ✓ versions (sprint / palier), nom (`# Nom`) et thèmes (éléments de liste) lus dans la description                                                            |
@@ -168,6 +183,10 @@ planning) et `idempotentHint`.
 | `project_start`, `project_pause`, `project_resume`, `project_set_duration` (`apply` : `next` par défaut, `current` après confirmation), `project_close_sprint` (`to_backlog` : issues rendues au carnet au lieu d'être reportées ; IA : à la demande explicite de l'utilisateur) | ✓ sprints automatiques : issue d'état `cadence/sprints`, milestones, branches `release/x`, remplissage, fusion et tag, clôture anticipée (voir « Sprints automatiques ») |
 | `project_ship_release` (réservé à l'UI)               | ✓ « Fusionner maintenant » la release d'un sprint terminé sans attendre une CI (refuse une CI rouge ou en cours, un conflit)                                  |
 | `sprint_issues`, `sprint_backlog`                     | ✓ ajouter / retirer des issues du sprint en cours ; carnet (issues sans version) dans l'ordre de remplissage, avec jalon et poids |
+| `stage_ages`                                          | ✓ issues ouvertes à une étape de pipeline (ou `numbers`) : étape, étape d'attente (`wait`), depuis quand (`since`, dernier événement `labeled` du label `etape/*`), `days`, relance due (`overdue`, au-delà de `relance_days`) ; les plus anciennes d'abord |
+| `whats_new`                                           | ✓ depuis `since` (date ou instant) : issues fermées et créées, réponses du client reçues (étape `reponse-recue`), PR fusionnées, PR à la CI rouge, PR en attente de revue, releases livrées (issue d'état) |
+| `docs_list`, `docs_read`, `docs_search`               | ✓ documents du projet : arborescence, lecture page par page (PDF, Word, PowerPoint, Markdown, CSV, Excel), recherche plein texte |
+| `docs_upload`, `docs_mkdir`, `docs_move`, `docs_delete`, `docs_write`, `docs_bytes`, `docs_table` | ✓ dépôt de fichiers (ZIP décompressé), dossiers, renommage, suppression, écriture d'un document texte (`docs_write` : bilans, rapports), visionneuse ; un commit par opération sur la branche par défaut |
 
 ## Catégories
 
@@ -211,8 +230,8 @@ Roadmap) : le démarrage la reprend. Ensuite, Cadence fait tout seul :
   la Roadmap d'abord, puis du suivant…, puis les issues sans jalon ; dans chaque groupe
   `priority/0` (socle) d'abord puis 1 à 5, sans priorité en dernier ; tant qu'elles tiennent dans
   la capacité (rythme × durée, jamais sous 1 SP) ; une issue dont une
-  dépendance (« Dépend de #12 ») est ouverte hors du sprint attend ; une issue sans story points
-  compte pour 3. Un sprint vide prend au moins une issue, même plus grosse que sa capacité
+  dépendance (« Dépend de #12 » dans sa description, ou relation native « blocked by ») est ouverte
+  hors du sprint attend ; une issue sans story points compte pour 3. Un sprint vide prend au moins une issue, même plus grosse que sa capacité
   (sprints courts), et une durée réduite n'en retire jamais la dernière.
 - **Adaptation** : la capacité suit le rythme réel (story points fermés par jour sur les trois
   derniers sprints, pauses déduites). Un sprint fini en avance tire les issues suivantes. À
@@ -262,6 +281,51 @@ Outils `project_start`, `project_pause`, `project_resume`, `project_set_duration
 `project_close_sprint` (l'IA ne s'en sert qu'à la demande explicite de l'utilisateur),
 `sprint_issues`, `sprint_backlog` ; `sprint_summary` porte l'état : `started`,
 `project` une fois démarrés, sinon `start_defaults` (durée, capacité, version proposées).
+
+## Relations natives (sous-issues, dépendances, types)
+
+Les API REST de GitHub pour les sous-issues (`/issues/{n}/sub_issues`) et les dépendances
+(`/issues/{n}/dependencies/blocked_by`) adressent une issue par son identifiant interne (`id`) :
+le serveur le lit avant chaque écriture (`server/relations.rs`). Les listes d'issues portent les
+résumés de GitHub (`sub_issues_summary`, `issue_dependencies_summary`) : seules les issues qui
+annoncent des bloqueurs ouverts coûtent un appel au remplissage d'un sprint et à la prévision de
+la roadmap (`fill_native_blockers`), et une dépendance vers un autre dépôt ne bloque pas.
+« Découper l'issue » crée des sous-issues natives ; « Créer des issues depuis un document » et
+« Proposer des issues » déclarent leurs dépendances. Sur un GitHub sans ces API, la relation est
+rendue en avertissement et la ligne « Dépend de #n » de la description reste lue.
+
+## Relances
+
+Une étape de pipeline peut être une **étape d'attente** (`wait` dans `categories.json`) : Envoyé,
+En attente de réponse et Relancé pour les échanges client, En relecture pour les documents.
+`stage_ages` date l'arrivée à l'étape avec les événements `labeled` de l'issue et signale les
+issues qui attendent depuis `relance_days` jours ou plus. La vue Issues affiche les jours
+d'attente dans la cellule « Étape » et le filtre « Relances dues » ; la fiche d'une issue propose
+« Rédiger la relance » (`rediger-relance`), qui prépare le message puis, une fois l'envoi confirmé
+par l'utilisateur, passe l'issue à « Relancé » avec une note datée.
+
+## Équipe et charge
+
+L'équipe (login et capacité par sprint) vit dans l'issue d'état (`team`) et se règle dans
+« Dépôt et équipe » (`team_save`). `sprint_summary.workload` donne, pour chaque membre puis chaque
+autre assigné et enfin les issues non assignées : issues, points, points ouverts, capacité et
+dépassement (`over` : points ouverts au-delà de la capacité restante, c'est-à-dire capacité moins
+points livrés ; une issue à deux personnes compte pour chacune). L'écran Sprint en tire la carte
+« Charge de l'équipe ».
+
+## Bilans et rapports d'avancement
+
+`rediger-bilan` rédige, à partir de `sprint_summary`, `roadmap`, `list_pull_requests`,
+`stage_ages` et `planning_get`, soit le bilan d'un sprint (livré, reporté, livraison, équipe,
+points d'attention), soit un rapport d'avancement pour un comité de pilotage (météo, jalons et
+dates estimées, échanges client en attente, risques, décisions à prendre). Il montre le document
+et ne l'écrit qu'après accord, avec `docs_write`, dans `Comptes-rendus/` des documents du projet.
+
+## Depuis votre dernière visite
+
+L'écran Sprint garde, par dépôt et dans le stockage local de l'iframe, l'instant du dernier
+« Marquer comme vu » (la première visite le pose sans rien afficher) et appelle `whats_new` à
+partir de cet instant.
 
 ## Roadmap par jalons
 
@@ -319,7 +383,9 @@ dans le menu Skills (`/cadence:gestion-projet-…`) et ses outils sont visibles 
 « ajoute une fonctionnalité d'export PDF » (issues), « développe le sprint », « relis les PR et
 fusionne ce qui est bon », « décale la recette d'une semaine dans le planning », « passe les sprints
 à trois semaines » (`project_set_duration`), « fais-moi le design de l'écran d'accueil »,
-« ajoute un worker à l'architecture puis adapte le code ». Les outils qui écrivent (sprints,
+« ajoute un worker à l'architecture puis adapte le code », « quoi de neuf depuis lundi ? »
+(`whats_new`), « quelles relances sont dues ? » (`stage_ages`), « rédige le bilan du sprint 0.6.0 »,
+« trie les issues sans estimation », « la capacité de Camille passe à 8 points » (`team_save`). Les outils qui écrivent (sprints,
 planning, architecture, fusion) ne servent qu'à la demande explicite de l'utilisateur.
 
 Revue des PR : `get_pull_request_diff` (patchs), `review_pull_request` (APPROVE /
@@ -340,6 +406,12 @@ Le planning est partagé dans une seconde issue cachée, label `cadence/planning
 enregistrement augmente sa `revision` et une écriture fondée sur une révision dépassée est refusée
 (deux personnes qui modifient en même temps). Outils : `planning_get`, `planning_save`.
 
+**Lien avec les sprints** : deux lignes en tête du Gantt montrent les sprints automatiques
+(terminés, en cours, prévus au rythme réel) et la fin estimée de chaque jalon de la Roadmap, avec
+sa fourchette. Une tâche peut porter un `jalon` (identifiant de la Roadmap) : quand la fin estimée
+du jalon dépasse l'échéance de la tâche, l'écran l'annonce (« en retard » au rythme moyen, « à
+risque » quand seule la fourchette haute la dépasse).
+
 Les échéances sont envoyées à midi UTC pour que GitHub garde le même jour. Le burndown compte la
 portée actuelle du milestone dès le premier jour (GitHub ne date pas l'entrée d'une issue).
 
@@ -353,5 +425,12 @@ cargo test -p cadence-gestion-projet
 pnpm --dir plugins/gestion-projet/ui build
 pnpm validate gestion-projet
 ```
+
+Organisation du serveur : `server.rs` (état, outils MCP et leur routeur), `server/params.rs`
+(paramètres des outils), `server/relations.rs` (sous-issues et dépendances natives),
+`server/suivi.rs` (relances, équipe, nouveautés), `server/tests*.rs` (tests sur le faux GitHub de
+`fake_github.rs`) ; `engine.rs` (moteur des sprints), `projet.rs` (état partagé et planification,
+fonctions pures), `sprint.rs` (rythme et burndown), `categories.rs`, `planning.rs`,
+`architecture.rs`, `docs.rs`, `pulls.rs`, `model.rs`.
 
 Le serveur ne garde rien en local (`CADENCE_DATA_DIR` inutilisé) : tout est lu sur GitHub.

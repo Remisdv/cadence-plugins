@@ -2,7 +2,7 @@
  * Calculs du planning (Gantt) : dates civiles `AAAA-MM-JJ` en UTC, période affichée, lignes par
  * phase, graduations selon le zoom, identifiants. Fonctions pures, testées.
  */
-import type { PlanningTask } from "./domain";
+import type { JalonView, PlanningTask } from "./domain";
 
 const DAY = 86_400_000;
 
@@ -158,4 +158,39 @@ export function shiftTask(
   }
   const end = addDays(task.end, delta);
   return { start: task.start, end: end < task.start ? task.start : end };
+}
+
+/* ---------- Lien avec la roadmap ---------- */
+
+/** Échéance du planning dépassée (ou menacée) par la fin estimée de son jalon de la roadmap. */
+export interface JalonAlert {
+  task: PlanningTask;
+  jalon: Pick<JalonView, "id" | "name" | "end_on" | "end_early" | "end_late">;
+  /** `late` : la fin estimée au rythme moyen dépasse l'échéance ; `risk` : seule la fourchette
+   * haute la dépasse. */
+  level: "late" | "risk";
+  /** Jours de dépassement (fin estimée, ou fourchette haute pour un risque). */
+  days: number;
+}
+
+/**
+ * Tâches du planning liées à un jalon (`jalon`) dont la fin estimée (sprints au rythme réel)
+ * tombe après l'échéance de la tâche : en retard au rythme moyen, ou à risque au rythme bas.
+ * Les jalons terminés ou sans date estimée ne sont pas signalés.
+ */
+export function jalonAlerts(
+  tasks: readonly PlanningTask[],
+  jalons: readonly Pick<JalonView, "id" | "name" | "end_on" | "end_early" | "end_late" | "status">[],
+): JalonAlert[] {
+  const out: JalonAlert[] = [];
+  for (const task of tasks) {
+    const jalon = task.jalon ? jalons.find((j) => j.id === task.jalon) : undefined;
+    if (!jalon || jalon.status === "done" || !jalon.end_on) continue;
+    if (jalon.end_on > task.end) {
+      out.push({ task, jalon, level: "late", days: daysBetween(task.end, jalon.end_on) });
+    } else if (jalon.end_late && jalon.end_late > task.end) {
+      out.push({ task, jalon, level: "risk", days: daysBetween(task.end, jalon.end_late) });
+    }
+  }
+  return out.sort((a, b) => (a.level === b.level ? b.days - a.days : a.level === "late" ? -1 : 1));
 }

@@ -1,26 +1,32 @@
 //! Outils MCP du plugin Gestion de projet (exposés aux IA en `gestion-projet__<outil>`).
 //!
-//! Tous les outils de dépôt prennent un paramètre `repo` (`owner/name`), qui doit faire partie
-//! des dépôts suivis (service `repos` de Cadence). `list_issues` sans `repo` agrège tous les
-//! dépôts suivis ; chaque issue porte alors son champ `repo`.
+//! Le plugin travaille dans le dépôt actif du sélecteur de Cadence (service `repos`). Tous les
+//! outils de dépôt prennent un paramètre `repo` (`owner/name`), qui doit être un dépôt suivi.
+//! `list_issues` et `list_pull_requests` sans `repo` couvrent encore tous les dépôts suivis
+//! (chaque élément porte son `repo`).
 //!
-//! - Compte (réservés à l'UI) : `get_account`, `list_account_repos`.
-//! - Issues : `get_repository`, `list_issues`, `get_issue`, `create_issue`, `update_issue`,
-//!   `add_comment`.
+//! - Compte et équipe (réservés à l'UI) : `get_account`, `list_account_repos`, `create_repo`,
+//!   `list_collaborators` (avec la capacité de chacun), `invite_collaborator`,
+//!   `remove_collaborator` ; `team_save` (capacités par sprint, ouvert à l'IA).
+//! - Issues : `get_repository`, `list_issues`, `get_issue` (commentaires, sous-issues et
+//!   bloqueurs natifs), `create_issue` / `update_issue` (catégorie, étape, `parent` et
+//!   `blocked_by` : relations natives de GitHub, voir `relations`), `add_comment`.
+//! - Catégories : `list_categories`, `save_categories` ; `stage_ages` (attente des étapes,
+//!   relances dues, voir `suivi`).
 //! - Versions : `list_milestones`, `create_milestone`, `update_milestone` (clôture comprise),
-//!   `sprint_summary` (réservé à l'UI : sprint en cours ou version donnée, burndown, retard).
-//! - Pull requests : `list_pull_requests` (sans `repo` : tous les dépôts suivis),
-//!   `get_pull_request`, `create_pull_request` (brouillon par défaut, jamais depuis la branche par
-//!   défaut), `mark_pull_request_ready` (GraphQL `markPullRequestReadyForReview`),
+//!   `sprint_summary` (sprint en cours ou version donnée, burndown, retard, charge de l'équipe).
+//! - Pull requests : `list_pull_requests`, `get_pull_request`, `create_pull_request` (brouillon
+//!   par défaut, jamais depuis la branche par défaut), `update_pull_request`,
+//!   `mark_pull_request_ready` (GraphQL `markPullRequestReadyForReview`),
 //!   `get_pull_request_diff`, `review_pull_request` (approbation, changements demandés,
 //!   commentaire), `merge_pull_request` (méthode, issues fermées comme terminées, branche
 //!   supprimée). `update_issue` avec `state: closed` passe l'issue à « terminé ».
 //! - Releases : `list_releases`, `create_release` (brouillon par défaut, tag = préfixe + version).
-//! - Sprints automatiques (réservés à l'UI, voir `projet` et `engine`) : `project_start`,
-//!   `project_pause`, `project_resume`, `project_set_duration` (sprint suivant, ou en cours après
-//!   confirmation), `project_close_sprint` (clôture anticipée), `sprint_issues` (ajouter / retirer
-//!   des issues du sprint en cours), `sprint_backlog` (carnet dans l'ordre de remplissage).
-//!   L'issue d'état `cadence/sprints` est masquée de `list_issues`.
+//! - Sprints automatiques (voir `projet` et `engine`) : `project_start`, `project_pause`,
+//!   `project_resume`, `project_set_duration` (sprint suivant, ou en cours après confirmation),
+//!   `project_close_sprint` (clôture anticipée), `project_ship_release` (réservé à l'UI),
+//!   `sprint_issues` (ajouter / retirer des issues du sprint en cours), `sprint_backlog` (carnet
+//!   dans l'ordre de remplissage). L'issue d'état `cadence/sprints` est masquée de `list_issues`.
 //! - Roadmap : `roadmap` (jalons, sprints passés et prévus, dates estimées avec fourchette),
 //!   `jalon_save`, `jalon_delete`, `jalon_issues` (jalons rangés dans l'issue d'état).
 //! - Designs (Claude Design) : `list_designs`, `get_design`, `design_add`, `design_update`,
@@ -28,6 +34,14 @@
 //! - Planning (Gantt) : `planning_get`, `planning_save` (issue cachée `cadence/planning`).
 //! - Architecture : `architecture_get`, `architecture_templates`, `architecture_save` (fichiers
 //!   `architecture/` du dépôt, modifiés par une branche `archi/…` et une PR).
+//! - Documents du projet (`documents_dir`, `docs/intern` par défaut) : `docs_list`, `docs_read`,
+//!   `docs_search`, `docs_upload`, `docs_write` (bilans, rapports), `docs_mkdir`, `docs_move`,
+//!   `docs_delete`, `docs_bytes`, `docs_table`.
+//! - Suivi : `whats_new` (ce qui a changé depuis la dernière visite).
+//!
+//! Organisation : paramètres des outils dans `server/params.rs`, relations natives dans
+//! `server/relations.rs`, suivi (relances, équipe, nouveautés) dans `server/suivi.rs`, tests
+//! dans `server/tests*.rs`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
@@ -3038,13 +3052,15 @@ impl ServerHandler for GestionProjet {
             ))
             .with_instructions(
                 "Outils GitHub du plugin Cadence « Gestion de projet » : issues, versions (milestones), \
-                 commentaires, pull requests et releases des dépôts suivis. Chaque outil prend `repo` \
-                 (owner/name) ; `list_issues` sans `repo` couvre tous les dépôts suivis. Conventions : \
-                 labels type/*, status/*, sp/* (story points), priority/* ; un milestone daté est un sprint, \
-                 sans date un palier. Sprints automatiques : chaque sprint a sa branche release/<version>, \
-                 base des branches d'issue (voir get_repository). Roadmap : jalons (roadmap, jalon_save, \
-                 jalon_issues), dates de fin estimées au rythme réel. \
-                 Pour lire ou modifier le code, obtenir d'abord un worktree avec cadence__repo_checkout.",
+                 commentaires, pull requests et releases du dépôt actif. Chaque outil prend `repo` \
+                 (owner/name). Conventions : labels type/*, status/*, sp/* (story points), priority/*, \
+                 cat/* (catégorie), etape/* (étape d'un pipeline) ; un milestone daté est un sprint, sans \
+                 date un palier. Relations natives de GitHub : `parent` (sous-issue) et `blocked_by` \
+                 (dépendances) dans create_issue / update_issue. Sprints automatiques : chaque sprint a sa \
+                 branche release/<version>, base des branches d'issue (voir get_repository). Roadmap : \
+                 jalons (roadmap, jalon_save, jalon_issues), dates de fin estimées au rythme réel. Suivi : \
+                 stage_ages (relances dues), whats_new (nouveautés), docs_write (bilans et rapports, après \
+                 accord). Pour lire ou modifier le code, obtenir d'abord un worktree avec cadence__repo_checkout.",
             )
     }
 

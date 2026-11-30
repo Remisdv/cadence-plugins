@@ -146,7 +146,9 @@ les chercher. Sans document, continue normalement.
      _Créée par le skill « Créer des issues depuis un document » (Cadence) — <SP> SP, priorité <P>._
      ```
 
-   Si une dépendance apparaît après coup, ajoute-la avec `update_issue` (`body` complet).
+   Déclare aussi chaque dépendance comme relation native de GitHub : `blocked_by` (numéros des
+   issues bloquantes déjà créées) dans `create_issue`. Si une dépendance apparaît après coup,
+   ajoute-la avec `update_issue` (`add_blocked_by`, et la ligne « Dépend de #n » du `body`).
 7. **Ranger dans la roadmap.** Un jalon est un objectif nommé, atteint en un ou plusieurs sprints
    (il ne change pas la priorité, mais l'ordre des jalons ordonne le remplissage des sprints).
    Lis `roadmap` :

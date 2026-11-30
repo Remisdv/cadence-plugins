@@ -1,7 +1,7 @@
 api = 1
 id = "gestion-projet"
 name = "Gestion de projet"
-version = "0.9.0"
+version = "0.10.0"
 description = "Issues GitHub, kanban, roadmap, sprints, versions et pull requests d'un dépôt (choisi ou créé depuis l'app), avec des skills pour compléter, implémenter et livrer."
 authors = ["Rémi Lhuillier"]
 icon = "icon.svg"
@@ -119,7 +119,11 @@ schema = "settings.schema.json"
 # - pulls : boîte « Relire les PR » (PR cochées, aucune par défaut) ou détail d'une PR,
 #   { type, repo, pulls = [numéros] } ;
 # - demande-design : boîte « Créer un design » (demande écrite), { type, repo, request, design? } ;
-# - planning : « Planifier avec l'IA » de la page Planning, { type, repo }.
+# - planning : « Planifier avec l'IA » de la page Planning, { type, repo } ;
+# - bilan : « Bilan » d'un sprint terminé, « Rédiger le bilan » d'une release livrée ou
+#   « Rapport d'avancement » de l'écran Sprint, { type, repo, kind = "sprint" | "copil", version?, group? } ;
+# - triage : « Trier avec l'IA » de la vue Issues (sélection ou file « À trier ») ou « Estimer
+#   avec l'IA » de l'écran Sprint, { type, repo, issues = [numéros] }.
 [[actions]]
 id = "extraire-issues"
 label = "Créer des issues depuis un document"
@@ -210,3 +214,24 @@ label = "Préparer la release"
 skill = "preparer-release"
 mode = "background"
 context = "version"
+
+[[actions]]
+id = "rediger-bilan"
+label = "Rédiger le bilan"
+skill = "rediger-bilan"
+mode = "chat"
+context = "bilan"
+
+[[actions]]
+id = "rediger-relance"
+label = "Rédiger la relance"
+skill = "rediger-relance"
+mode = "chat"
+context = "issue"
+
+[[actions]]
+id = "trier-issues"
+label = "Trier les issues"
+skill = "trier-issues"
+mode = "chat"
+context = "triage"

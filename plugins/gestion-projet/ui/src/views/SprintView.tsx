@@ -7,8 +7,13 @@
  * partagée et le premier sprint ; ensuite la barre du projet met en pause, reprend, change la
  * durée (au prochain sprint, ou aussi au sprint en cours après confirmation), clôt le sprint en
  * avance (`project_*`), et liste la livraison des sprints terminés (release/x → branche par
- * défaut). Sans sprints automatiques : milestone daté ouvert le plus proche. En mode « Tous les
- * dépôts », un sprint par dépôt suivi (un seul dépôt suivi : il est pris d'office).
+ * défaut). Sans sprints automatiques : milestone daté ouvert le plus proche. Le plugin travaille
+ * dans le dépôt actif du sélecteur de Cadence.
+ *
+ * Suivi : « Depuis votre dernière visite » (`whats_new`), « Rapport d'avancement » (COPIL) et
+ * « Bilan » d'un sprint terminé (skill `rediger-bilan`), carte « Charge de l'équipe » (points
+ * assignés face à la capacité de chacun, clic = filtre du tableau), « Estimer avec l'IA » des
+ * issues non estimées (skill `trier-issues`).
  *
  * Portée : « Ajouter des issues » ouvre le carnet (`sprint_backlog`, dans l'ordre de la roadmap
  * puis par priorité) ; on coche des issues ou on les glisse sur le tableau du sprint ; une carte
@@ -47,6 +52,7 @@ import {
   Field,
   Icon,
   Input,
+  ProgressBar,
   Select,
   Spinner,
   StatusDot,
@@ -55,12 +61,14 @@ import {
 import {
   actionLabel,
   aiLabel,
+  bilanContext,
   conversationIssues,
   conversationStatus,
   isStarted,
   priorityInfo,
   reviewContext,
   sprintGroup,
+  triageContext,
   withGroup,
   type BacklogList,
   type Issue,
@@ -72,6 +80,7 @@ import {
   type SprintSummary,
   type StartDefaults,
   type Version,
+  type Workload,
 } from "../domain";
 import {
   Burndown,
@@ -98,6 +107,7 @@ import {
   dueFor,
   durationLabel,
   durationOptions,
+  filterByAssignee,
   formatAgo,
   formatDay,
   formatDecimal,
@@ -115,12 +125,15 @@ import {
   requiredPace,
   sprintBoard,
   statusMeters,
+  workloadMeter,
+  type AssigneeFilter,
 } from "../planning";
 import { pullRequestFor } from "../issues";
 import { useConversations, type ConversationsState } from "../useConversations";
 import { isSyncFor, POLL_MS, refreshWhenDone, useLiveRefresh } from "../useLiveRefresh";
 import { useSelection } from "../useRepos";
 import { useTool } from "../useTool";
+import { WhatsNewBanner } from "./WhatsNewBanner";
 
 const notifyError = (e: unknown) =>
   void cadence.notify(isCadenceError(e) ? e.message : String(e), "error");
@@ -176,6 +189,19 @@ function developSprint(repo: string, sprint: SprintRef | null | undefined, onDon
 const DEVELOP_TITLE =
   "L'IA développe les issues à faire du sprint, par priorité : une PR par issue";
 
+/**
+ * Lance « Rédiger le bilan » : bilan d'un sprint (rattaché à ses conversations quand son milestone
+ * est connu) ou rapport d'avancement du projet pour un comité de pilotage (`copil`). L'IA rédige,
+ * fait valider, puis range le document dans les documents du projet.
+ */
+function writeReport(repo: string, kind: "sprint" | "copil", sprint?: SprintRef | null) {
+  const group = kind === "sprint" && sprint && sprint.number > 0 ? sprintGroup(repo, sprint) : null;
+  cadence.runAction("rediger-bilan", bilanContext(repo, kind, sprint?.title, group)).catch(notifyError);
+}
+
+const REPORT_TITLE =
+  "L'IA rédige le rapport d'avancement du projet (COPIL) : livré, en cours, jalons, risques, décisions à prendre";
+
 export function SprintView() {
   const { repos, repo, shown, ready, error } = useSelection();
   const [tick, setTick] = useState(0);
@@ -210,7 +236,7 @@ export function SprintView() {
       all[r]?.number === v?.number && all[r]?.title === v?.title ? all : { ...all, [r]: v },
     );
   }, []);
-  // « Tous les dépôts » avec un seul dépôt suivi : c'est lui (un seul sprint affiché).
+  // Dépôt actif (le seul affiché).
   const target = repo ?? (shown.length === 1 ? shown[0]! : null);
   return (
     <div className="flex h-full flex-col">
@@ -235,6 +261,16 @@ export function SprintView() {
             choisissez un dépôt dans le sélecteur.
           </span>
         )}
+        <Button
+          size="sm"
+          variant="secondary"
+          icon="book"
+          disabled={!target}
+          title={REPORT_TITLE}
+          onClick={() => target && writeReport(target, "copil")}
+        >
+          Rapport d'avancement
+        </Button>
         <Button
           size="sm"
           variant="ghost"
@@ -350,10 +386,23 @@ function SprintPanel({
       {current?.project_error && (
         <Callout tone="warning">Sprints automatiques : {current.project_error}</Callout>
       )}
+      <WhatsNewBanner repo={repo} refreshKey={refreshKey} />
       {shipped.map((r) => (
         <Callout key={r.key} tone="success" icon="tag">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="grow">{r.message}</span>
+            <Button
+              size="xs"
+              variant="secondary"
+              icon="book"
+              title="L'IA rédige le bilan de ce sprint et le range dans les documents du projet"
+              onClick={() => {
+                const s = project?.sprints.find((x) => x.version === r.version);
+                writeReport(repo, "sprint", { number: s?.milestone ?? 0, title: r.version });
+              }}
+            >
+              Rédiger le bilan
+            </Button>
             <Button size="xs" variant="ghost" onClick={() => dismiss(r.key)}>
               Masquer
             </Button>
@@ -950,6 +999,17 @@ function Deliveries({
                   </Button>
                 )}
                 <Badge tone={info.tone}>{info.label}</Badge>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  icon="book"
+                  title="L'IA rédige le bilan de ce sprint (livré, reporté, rythme, points d'attention)"
+                  onClick={() =>
+                    writeReport(repo, "sprint", { number: s.milestone ?? 0, title: s.version })
+                  }
+                >
+                  Bilan
+                </Button>
                 {s.milestone != null && (
                   <Button
                     size="xs"
@@ -1012,6 +1072,11 @@ function Sprint({
   const [removing, setRemoving] = useState<ReadonlySet<number>>(new Set());
   useEffect(() => setRemoving(new Set()), [summary]);
   const issues = (summary.issues ?? []).filter((i) => !removing.has(i.number));
+  // Tableau filtré par personne (carte « Charge de l'équipe ») ; les KPI restent ceux du sprint.
+  const [assignee, setAssignee] = useState<AssigneeFilter>(null);
+  const workload = summary.workload ?? [];
+  const boardIssues = filterByAssignee(issues, assignee);
+  const unestimated = issues.filter((i) => i.state === "open" && i.points == null && !i.estimate);
   // Résultat de la dernière écriture, sous le titre du tableau (en plus du toast).
   const [notice, setNotice] = useState<{
     text: string;
@@ -1205,6 +1270,32 @@ function Sprint({
         />
       </div>
 
+      {unestimated.length > 0 && v.state === "open" && (
+        <Callout tone="info" icon="sparkle">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="grow">
+              {plural(unestimated.length, "issue ouverte non estimée", "issues ouvertes non estimées")}{" "}
+              : chacune compte 3 SP dans la capacité et le burndown, ce qui fausse le rythme.
+            </span>
+            <Button
+              size="xs"
+              variant="secondary"
+              icon="sparkle"
+              title="L'IA propose story points, catégorie et priorité, puis les applique après votre accord"
+              onClick={() => {
+                const ctx = triageContext(
+                  repo,
+                  unestimated.map((i) => i.number),
+                );
+                if (ctx) cadence.runAction("trier-issues", ctx).catch(notifyError);
+              }}
+            >
+              Estimer avec l'IA
+            </Button>
+          </div>
+        </Callout>
+      )}
+
       {backlogOpen && (
         <BacklogPanel
           repo={repo}
@@ -1308,6 +1399,16 @@ function Sprint({
               </Button>
             </div>
           )}
+          {assignee !== null && (
+            <div className="mt-[11px] flex items-center gap-2 text-caption text-tx3">
+              <Icon name="user" size={13} />
+              <span>
+                {assignee === "" ? "Issues non assignées" : `Issues de ${assignee}`} :{" "}
+                {plural(boardIssues.length, "issue")}
+              </span>
+              <TextLink onClick={() => setAssignee(null)}>Tout le sprint</TextLink>
+            </div>
+          )}
           {issues.length === 0 ? (
             <p className="mt-4 text-body-sm leading-[1.6] text-tx3">
               Aucune issue dans ce sprint. « Ajouter des issues » ouvre le carnet : cochez des
@@ -1316,7 +1417,7 @@ function Sprint({
             </p>
           ) : (
             <div className="mt-[13px] flex min-h-0 grow items-start gap-[11px] overflow-x-auto">
-              {sprintBoard(issues).map((col) => (
+              {sprintBoard(boardIssues).map((col) => (
                 <KanbanColumn
                   key={col.status}
                   column={col}
@@ -1384,11 +1485,81 @@ function Sprint({
               items={statusMeters(pace.points_by_status ?? pointsByStatus(issues), "SP")}
             />
           </Card>
+          {workload.length > 0 && (
+            <WorkloadCard
+              rows={workload}
+              totalPoints={pace.points_total}
+              filter={assignee}
+              onFilter={setAssignee}
+            />
+          )}
         </div>
       </div>
 
       <SprintConversations group={group} state={conversations} />
     </div>
+  );
+}
+
+/**
+ * Charge de l'équipe : points assignés à chacun face à sa capacité par sprint (écran « Dépôt et
+ * équipe »), et les issues non assignées. Un clic sur une personne filtre le tableau du sprint.
+ */
+function WorkloadCard({
+  rows,
+  totalPoints,
+  filter,
+  onFilter,
+}: {
+  rows: Workload[];
+  totalPoints: number;
+  filter: AssigneeFilter;
+  onFilter: (filter: AssigneeFilter) => void;
+}) {
+  const over = rows.filter((r) => r.over > 0);
+  return (
+    <Card className="px-[15px] py-3.5">
+      <div className="flex items-center gap-2">
+        <h3 className="text-body">Charge de l'équipe</h3>
+        {over.length > 0 && (
+          <Badge tone="amber">
+            {plural(over.length, "personne surchargée", "personnes surchargées")}
+          </Badge>
+        )}
+        <div className="grow" />
+        <TextLink onClick={() => void cadence.navigate("setup-depots")}>Capacités</TextLink>
+      </div>
+      <div className="mt-[13px] flex flex-col gap-[9px]">
+        {rows.map((row) => {
+          const key = row.login ?? "";
+          const meter = workloadMeter(row, totalPoints);
+          const active = filter === key;
+          return (
+            <button
+              key={key || "-"}
+              type="button"
+              title={meter.title}
+              aria-pressed={active}
+              onClick={() => onFilter(active ? null : key)}
+              className={cn(
+                "rounded-field px-1.5 py-1 text-left transition-colors hover:bg-p2",
+                active && "bg-p2",
+              )}
+            >
+              <div className="mb-[5px] flex justify-between text-small">
+                <span className={cn("truncate", row.login ? "text-tx2" : "text-tx3")}>
+                  {meter.label}
+                </span>
+                <span className={cn("mono", row.over > 0 ? "text-amber" : "text-tx3")}>
+                  {meter.value}
+                </span>
+              </div>
+              <ProgressBar value={meter.percent} tone={meter.tone} label={meter.title} />
+            </button>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 

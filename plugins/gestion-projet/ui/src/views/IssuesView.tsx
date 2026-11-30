@@ -1,6 +1,6 @@
 /**
- * Vue « Issues » : table groupée façon Monday / Jira des issues du dépôt choisi dans le
- * sélecteur de Cadence, ou de tous les dépôts suivis (`list_issues`).
+ * Vue « Issues » : table groupée façon Monday / Jira des issues du dépôt actif du sélecteur de
+ * Cadence (`list_issues`).
  *
  * - À gauche, l'arbre des catégories (domaine › catégorie, `list_categories`) filtre la table,
  *   avec un compteur par nœud ; « Gérer les catégories » ouvre la vue `categories`.
@@ -11,6 +11,12 @@
  *   changent dans la cellule (`update_issue`) ; un changement d'étape demande une note, historisée
  *   en commentaire de l'issue.
  * - Un clic sur le titre ouvre le détail (vue `issue`). Au survol : « Compléter », « Implémenter ».
+ * - Filtres rapides : toutes, à trier (catégorie, story points ou priorité manquants), mes issues
+ *   (compte connecté), relances dues (étape d'attente au-delà du délai, `stage_ages`).
+ * - Cases à cocher : modifications groupées (catégorie, état, priorité, story points, version,
+ *   « M'assigner ») et « Trier avec l'IA » (skill `trier-issues`).
+ * - Indicateurs : issue bloquée (dépendances natives), sous-issues faites / total, attente d'une
+ *   étape (« 6 j », en ambre au-delà du délai de relance).
  *
  * Regroupement, tri, colonnes, groupes repliés et largeur de l'arbre sont gardés dans le
  * stockage local de l'iframe.
@@ -47,6 +53,13 @@ import {
 import {
   displayLabels,
   issueContext,
+  needsTriage,
+  triageContext,
+  triageMissing,
+  waitingLabel,
+  type Account,
+  type StageAge,
+  type StageAges,
   issueGroup,
   issueKey,
   issueStatuses,
@@ -90,21 +103,27 @@ import {
   type ToastMessage,
 } from "../components";
 import {
+  bulkArgs,
   isIssueSort,
   issueRoute,
+  matchesQuick,
+  quickFilters,
+  type BulkChange,
+  type QuickFilter,
   issueSorts,
   sortIssues,
   stillMissing,
   withCreated,
   type IssueSort,
 } from "../issues";
-import { compareVersions } from "../planning";
+import { compareVersions, plural } from "../planning";
 import { useCategories } from "../useCategories";
 import { useLiveRefresh } from "../useLiveRefresh";
 import { useRepos } from "../useRepos";
 import { useTool } from "../useTool";
 import { DocumentDialog } from "./DocumentDialog";
 import { IssueCreateDialog } from "./IssueCreateDialog";
+import { BulkBar, QuickFilterBar } from "./IssuesBulkBar";
 
 type StateFilter = "open" | "closed" | "all";
 
@@ -243,10 +262,19 @@ export function IssuesView() {
     ready,
   );
   const categories = useCategories(shown, ready);
+  // Compte connecté (« Mes issues », « M'assigner ») et âge des étapes d'attente (relances).
+  const account = useTool<Account>("get_account", {}, "", ready);
+  const login = account.data?.login ?? null;
+  const hasPipeline = (categories.domains ?? []).some((d) => d.pipeline);
+  const ages = useTool<StageAges>("stage_ages", { repo }, "", ready && !!repo && hasPipeline);
   useLiveRefresh(shown, () => {
     reload();
     categories.reload();
+    if (repo && hasPipeline) ages.reload();
   });
+  const [quick, setQuick] = useState<QuickFilter>("all");
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [runs, setRuns] = useState<Record<string, RunUpdate>>({});
   // Issues créées dans cette visite, gardées tant que la liste lue sur GitHub ne les a pas.
   const [created, setCreated] = useState<Issue[]>([]);
@@ -283,7 +311,16 @@ export function IssuesView() {
     : [];
   const domains = categories.domains;
   const index = useMemo(() => indexCategories(domains ?? []), [domains]);
-  const searched = listed.filter((i) => matchesSearch(i, search));
+  const ageList = repo && ages.data?.repo === repo ? ages.data.issues : [];
+  const ageByKey = new Map<string, StageAge>(
+    ageList.map((a): [string, StageAge] => [issueKey({ repo: repo ?? "", number: a.number }), a]),
+  );
+  const quickCtx = {
+    login,
+    overdue: new Set([...ageByKey].filter(([, a]) => a.overdue).map(([k]) => k)),
+  };
+  const quickItems = quickFilters(listed, quickCtx);
+  const searched = listed.filter((i) => matchesSearch(i, search) && matchesQuick(i, quick, quickCtx));
   const counts = countByCategory(searched, index);
   const visible = sortIssues(
     searched.filter((i) => matchesFilter(i, filter, index)),
@@ -323,6 +360,69 @@ export function IssuesView() {
     );
   };
 
+  // Sélection : seules les issues encore affichées comptent (après un filtre, une relecture).
+  const picked = visible.filter((i) => selected.has(issueKey(i)));
+  const toggle = (issue: Issue) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (!next.delete(issueKey(issue))) next.add(issueKey(issue));
+      return next;
+    });
+  const toggleAll = (items: Issue[], select: boolean) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      for (const i of items) {
+        if (select) next.add(issueKey(i));
+        else next.delete(issueKey(i));
+      }
+      return next;
+    });
+  const versions = [...new Set(listed.map((i) => i.milestone).filter((m): m is string => !!m))].sort(
+    compareVersions,
+  );
+  const applyBulk = async (change: BulkChange, label: string) => {
+    if (picked.length === 0) return;
+    setBulkBusy(true);
+    let failed = 0;
+    for (const issue of picked) {
+      try {
+        const updated = await cadence.call<Issue>("update_issue", {
+          repo: issue.repo,
+          number: issue.number,
+          ...bulkArgs(issue, change),
+        });
+        setEdited((e) => ({ ...e, [issueKey(issue)]: { ...issue, ...updated, repo: issue.repo } }));
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkBusy(false);
+    setSelected(new Set());
+    const done = picked.length - failed;
+    setToast({
+      id: Date.now(),
+      text:
+        failed === 0
+          ? `${plural(done, "issue passée", "issues passées")} en ${label}.`
+          : `${plural(done, "issue modifiée", "issues modifiées")}, ${failed} en échec (${label}).`,
+    });
+    reload();
+  };
+  const triage = (issues: Issue[]) => {
+    const target = repo ?? issues[0]?.repo;
+    const ctx = target
+      ? triageContext(
+          target,
+          issues.filter((i) => i.repo === target).map((i) => i.number),
+        )
+      : null;
+    if (!ctx) return;
+    cadence
+      .runAction("trier-issues", ctx)
+      .then(() => setSelected(new Set()))
+      .catch((e: unknown) => cadence.notify(isCadenceError(e) ? e.message : String(e), "error"));
+  };
+
   const onCreated = (issue: Issue) => {
     setDialog(null);
     setCreated((c) => [issue, ...c.filter((i) => issueKey(i) !== issueKey(issue))]);
@@ -356,11 +456,11 @@ export function IssuesView() {
         ? filter.id
         : null;
 
-  const template = ["56px", "minmax(240px,1fr)", ...shownColumns.map((c) => c.width), "56px"].join(
+  const template = ["76px", "minmax(240px,1fr)", ...shownColumns.map((c) => c.width), "56px"].join(
     " ",
   );
-  // Numéro, titre (240 px au moins), colonnes, actions, bordures : en deçà, la table défile.
-  const minWidth = 56 + 240 + shownColumns.reduce((w, c) => w + c.min, 0) + 56 + 2;
+  // Case et numéro, titre (240 px au moins), colonnes, actions, bordures : en deçà, la table défile.
+  const minWidth = 76 + 240 + shownColumns.reduce((w, c) => w + c.min, 0) + 56 + 2;
 
   return (
     <div className="flex h-full flex-col">
@@ -457,6 +557,42 @@ export function IssuesView() {
             </Callout>
           ) : null}
 
+          {current && (
+            <QuickFilterBar items={quickItems} value={quick} onChange={setQuick} />
+          )}
+          {quick === "triage" && visible.length > 0 && picked.length === 0 && (
+            <Callout tone="info" icon="sparkle" className="mb-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="grow">
+                  {plural(visible.length, "issue à qualifier", "issues à qualifier")} : il leur manque
+                  une catégorie, des story points ou une priorité. Les issues sans story points
+                  comptent 3 SP dans les sprints.
+                </span>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  icon="sparkle"
+                  onClick={() => triage(visible.slice(0, 30))}
+                  title="L'IA propose les valeurs manquantes (30 issues au plus par passe), puis les applique après votre accord"
+                >
+                  Trier avec l'IA
+                </Button>
+              </div>
+            </Callout>
+          )}
+          {picked.length > 0 && (
+            <BulkBar
+              count={picked.length}
+              domains={domains}
+              versions={versions}
+              login={login}
+              busy={bulkBusy}
+              onApply={(change, label) => void applyBulk(change, label)}
+              onTriage={() => triage(picked)}
+              onClear={() => setSelected(new Set())}
+            />
+          )}
+
           {ready && !prefs.tree && (
             <div className="mb-3">
               <Button
@@ -491,6 +627,8 @@ export function IssuesView() {
                   columns={shownColumns.map((c) => c.id)}
                   onAdd={() => setDialog({ kind: "create", category: categoryOfGroup(group) })}
                   showRepo={!repo}
+                  selectedCount={group.items.filter((i) => selected.has(issueKey(i))).length}
+                  onToggleAll={(select) => toggleAll(group.items, select)}
                   renderRow={(issue) => (
                     <IssueRow
                       key={issueKey(issue)}
@@ -502,6 +640,9 @@ export function IssuesView() {
                       domains={domains}
                       index={index}
                       run={runs[issueKey(issue)]}
+                      selected={selected.has(issueKey(issue))}
+                      onSelect={() => toggle(issue)}
+                      age={ageByKey.get(issueKey(issue))}
                       onOpen={() => void cadence.navigate("issue", issueRoute(issue, "issues"))}
                       onComplete={() => void complete(issue)}
                       onImplement={() => void implement(issue)}
@@ -767,6 +908,8 @@ function IssueGroupTable({
   columns: cols,
   onAdd,
   showRepo,
+  selectedCount,
+  onToggleAll,
   renderRow,
 }: {
   group: IssueGroup<Issue>;
@@ -776,8 +919,12 @@ function IssueGroupTable({
   columns: Column[];
   onAdd: () => void;
   showRepo: boolean;
+  /** Issues du groupe cochées ; la case d'en-tête les coche ou décoche toutes. */
+  selectedCount: number;
+  onToggleAll: (select: boolean) => void;
   renderRow: (issue: Issue) => ReactNode;
 }) {
+  const allSelected = group.items.length > 0 && selectedCount === group.items.length;
   const points = pointsOf(group.items);
   return (
     <section className="flex flex-col">
@@ -810,7 +957,19 @@ function IssueGroupTable({
             className="grid h-8 items-center border-b border-line bg-p2 text-micro font-semibold tracking-[0.06em] text-tx3 uppercase"
             style={{ gridTemplateColumns: template, boxShadow: `inset 4px 0 0 ${group.color}` }}
           >
-            <span className="pl-4">#</span>
+            <span className="flex items-center gap-2 pl-4">
+              <input
+                type="checkbox"
+                className="size-3.5 accent-[var(--color-clay)]"
+                checked={allSelected}
+                ref={(el) => {
+                  if (el) el.indeterminate = selectedCount > 0 && !allSelected;
+                }}
+                onChange={() => onToggleAll(!allSelected)}
+                aria-label={`Sélectionner les issues du groupe ${group.label}`}
+              />
+              #
+            </span>
             <span className="px-2">{showRepo ? "Dépôt · titre" : "Titre"}</span>
             {cols.map((c) => (
               <span key={c} className="truncate px-2">
@@ -867,6 +1026,9 @@ function IssueRow({
   domains,
   index,
   run,
+  selected,
+  onSelect,
+  age,
   onOpen,
   onComplete,
   onImplement,
@@ -883,6 +1045,10 @@ function IssueRow({
   domains: DomainView[] | null;
   index: Map<string, CategoryRef>;
   run?: RunUpdate;
+  selected: boolean;
+  onSelect: () => void;
+  /** Âge de l'étape (étapes d'attente : relance due au-delà du délai). */
+  age?: StageAge;
   onOpen: () => void;
   onComplete: () => void;
   onImplement: () => void;
@@ -900,7 +1066,7 @@ function IssueRow({
       case "status":
         return <StatusCell status={issue.status} onChange={onStatus} />;
       case "stage":
-        return <StageCell issue={issue} index={index} onChange={onStage} />;
+        return <StageCell issue={issue} index={index} age={age} onChange={onStage} />;
       case "priority":
         return <PriorityCell priority={issue.priority} onChange={onPriority} />;
       case "points":
@@ -939,10 +1105,22 @@ function IssueRow({
   };
   return (
     <div
-      className="group grid min-h-[40px] items-center hover:bg-p2/60"
+      className={cn("group grid min-h-[40px] items-center hover:bg-p2/60", selected && "bg-blue-d")}
       style={{ gridTemplateColumns: template, boxShadow: `inset 4px 0 0 ${color}` }}
     >
-      <span className="mono pl-4 text-tiny text-tx3">#{issue.number}</span>
+      <span className="flex items-center gap-2 pl-4">
+        <input
+          type="checkbox"
+          className={cn(
+            "size-3.5 accent-[var(--color-clay)]",
+            !selected && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+          )}
+          checked={selected}
+          onChange={onSelect}
+          aria-label={`Sélectionner #${issue.number}`}
+        />
+        <span className="mono text-tiny text-tx3">#{issue.number}</span>
+      </span>
       <div className="min-w-0 px-2 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
           {showRepo && (
@@ -958,8 +1136,37 @@ function IssueRow({
             {issue.title}
           </button>
           {issue.type && (
-            <span className="mono shrink-0 text-tiny text-tx3" title="Type (label type/*)">
+            <span
+              className="mono shrink-0 text-tiny text-tx3"
+              title={issue.native_type ? `Type GitHub : ${issue.native_type}` : "Type (label type/*)"}
+            >
               {issue.type}
+            </span>
+          )}
+          {(issue.blocked ?? 0) > 0 && (
+            <Badge
+              tone="red"
+              className="shrink-0"
+              title={`Bloquée par ${plural(issue.blocked ?? 0, "issue ouverte", "issues ouvertes")} (dépendances GitHub) : elle attend pour entrer dans un sprint`}
+            >
+              bloquée
+            </Badge>
+          )}
+          {issue.sub_issues && (
+            <span
+              className="mono flex shrink-0 items-center gap-1 text-tiny text-tx3"
+              title={`Sous-issues : ${issue.sub_issues.completed} faites sur ${issue.sub_issues.total}`}
+            >
+              <Icon name="layers" size={11} />
+              {issue.sub_issues.completed}/{issue.sub_issues.total}
+            </span>
+          )}
+          {needsTriage(issue) && (
+            <span
+              className="shrink-0 text-tiny text-amber"
+              title={`À trier : ${triageMissing(issue).join(", ")} manquant(s)`}
+            >
+              à trier
             </span>
           )}
           {labels.slice(0, 2).map((l) => (
@@ -1135,10 +1342,12 @@ function StatusCell({
 function StageCell({
   issue,
   index,
+  age,
   onChange,
 }: {
   issue: Issue;
   index: Map<string, CategoryRef>;
+  age?: StageAge;
   onChange: (stage: Stage, from: Stage | null) => void;
 }) {
   const pipeline = pipelineOf(index, issue.category);
@@ -1150,7 +1359,17 @@ function StageCell({
     <Menu>
       <CellTrigger title="Changer d'étape (historisé en commentaire)">
         <span className="flex min-w-0 flex-col gap-1">
-          <span className="truncate text-body-sm text-tx">{current?.label ?? "—"}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-body-sm text-tx">{current?.label ?? "—"}</span>
+            {age?.wait && age.days != null && (
+              <span
+                className={cn("mono shrink-0 text-tiny", age.overdue ? "text-amber" : "text-tx3")}
+                title={`En attente ${waitingLabel(age.days)}${age.overdue ? " : relance conseillée" : ""}`}
+              >
+                {age.days} j
+              </span>
+            )}
+          </span>
           <span className="flex gap-[3px]">
             {pipeline.map((s, i) => (
               <span

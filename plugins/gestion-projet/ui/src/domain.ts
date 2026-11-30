@@ -35,6 +35,16 @@ export interface Issue {
   updated_at: string | null;
   closed_at?: string | null;
   body?: string;
+  /** Type natif de GitHub (types d'issues d'une organisation : « Bug », « Feature »…). */
+  native_type?: string | null;
+  /** Issue parente (sous-issues natives de GitHub). */
+  parent?: number | null;
+  /** Avancement des sous-issues natives. */
+  sub_issues?: { total: number; completed: number } | null;
+  /** Issues ouvertes qui bloquent celle-ci (dépendances natives « blocked by »). */
+  blocked?: number;
+  /** Numéros des issues qui la bloquent (lus par `get_issue`). */
+  blocked_by?: number[];
 }
 
 /** Réponse de `list_issues` : un dépôt (`repo`) ou tous les dépôts suivis (`repo: null`). */
@@ -83,8 +93,33 @@ export const PERMISSIONS: { id: Permission; label: string }[] = [
 /** Collaborateurs d'un dépôt et invitations en attente (`list_collaborators`). */
 export interface Collaborators {
   repo: string;
-  collaborators: { login: string; avatar_url: string | null; role: string | null }[];
+  collaborators: {
+    login: string;
+    avatar_url: string | null;
+    role: string | null;
+    /** Capacité par sprint en story points (équipe de l'état partagé). */
+    capacity?: number | null;
+  }[];
   invitations: { id: number; login: string; avatar_url: string | null; role: string | null }[];
+  /** Équipe enregistrée (`team_save`). */
+  team?: TeamMember[];
+}
+
+/** Membre de l'équipe : capacité personnelle par sprint. */
+export interface TeamMember {
+  login: string;
+  capacity?: number | null;
+}
+
+/** Charge d'une personne dans le sprint (`sprint_summary.workload`) ; `login: null` = non assignées. */
+export interface Workload {
+  login: string | null;
+  issues: number;
+  points: number;
+  open_points: number;
+  capacity: number | null;
+  /** Points ouverts au-delà de la capacité restante. */
+  over: number;
 }
 
 /** Libellé d'un rôle GitHub (`role_name` ou permission d'invitation). */
@@ -185,6 +220,173 @@ export function architectureContext(
   return { type: "architecture", repo, ...(service ? { service } : {}) };
 }
 
+/**
+ * `rediger-bilan` (`context = "bilan"`) : bilan d'un sprint (`kind: "sprint"`, sa version) ou
+ * rapport d'avancement du projet pour un comité de pilotage (`kind: "copil"`).
+ */
+export function bilanContext(
+  repo: string,
+  kind: "sprint" | "copil",
+  version?: string | null,
+  group?: ActionGroup | null,
+): {
+  type: "bilan";
+  repo: string;
+  kind: "sprint" | "copil";
+  version?: string;
+  group?: ActionGroup;
+} {
+  return {
+    type: "bilan",
+    repo,
+    kind,
+    ...(kind === "sprint" && version ? { version } : {}),
+    ...withGroup(group),
+  };
+}
+
+/**
+ * `trier-issues` (`context = "triage"`) : issues à qualifier (catégorie, story points, priorité,
+ * type). `null` sans issue : rien n'est lancé.
+ */
+export function triageContext(
+  repo: string,
+  issues: readonly number[],
+): { type: "triage"; repo: string; issues: number[] } | null {
+  const list = [...new Set(issues)].sort((a, b) => a - b);
+  return list.length ? { type: "triage", repo, issues: list } : null;
+}
+
+/** Issue à qualifier : sans catégorie, sans story points ou sans priorité (ouverte). */
+export function needsTriage(
+  issue: Pick<Issue, "state" | "category" | "points" | "estimate" | "priority">,
+): boolean {
+  if (issue.state !== "open") return false;
+  return !issue.category || (issue.points == null && !issue.estimate) || issue.priority == null;
+}
+
+/** Ce qui manque à une issue à trier, pour l'infobulle (« catégorie, story points »). */
+export function triageMissing(
+  issue: Pick<Issue, "category" | "points" | "estimate" | "priority">,
+): string[] {
+  return [
+    !issue.category ? "catégorie" : null,
+    issue.points == null && !issue.estimate ? "story points" : null,
+    issue.priority == null ? "priorité" : null,
+  ].filter((x): x is string => x !== null);
+}
+
+/* ---------- Relances et suivi ---------- */
+
+/** Âge de l'étape d'une issue (`stage_ages`). */
+export interface StageAge {
+  number: number;
+  title: string;
+  category: string | null;
+  stage: string;
+  stage_label: string;
+  /** Étape d'attente (réponse, validation) : un délai de relance s'applique. */
+  wait: boolean;
+  /** Instant où l'issue est arrivée à son étape (étapes d'attente seulement). */
+  since: string | null;
+  days: number | null;
+  /** Délai de relance dépassé. */
+  overdue: boolean;
+  assignees: string[];
+}
+
+export interface StageAges {
+  repo: string;
+  today: string;
+  relance_days: number;
+  overdue: number;
+  issues: StageAge[];
+}
+
+/** « en attente depuis 6 jours » / « depuis aujourd'hui ». */
+export function waitingLabel(days: number | null | undefined): string | null {
+  if (days == null) return null;
+  if (days <= 0) return "depuis aujourd'hui";
+  return days === 1 ? "depuis 1 jour" : `depuis ${days} jours`;
+}
+
+/** Élément d'une synthèse « Quoi de neuf » (issue ou PR). */
+export interface NewsItem {
+  number: number;
+  title: string;
+  author?: string | null;
+  assignees?: string[];
+  issues?: number[];
+}
+
+/** Réponse de `whats_new`. */
+export interface WhatsNew {
+  repo: string;
+  since: string;
+  now: string;
+  /** Nouveautés (fermées, créées, réponses, fusions, releases), hors alertes. */
+  total: number;
+  closed: NewsItem[];
+  opened: NewsItem[];
+  answers: NewsItem[];
+  merged: NewsItem[];
+  failing: NewsItem[];
+  to_review: NewsItem[];
+  releases: { version: string; tag?: string | null; pull_request?: number | null; merged_at: string }[];
+  errors?: string[];
+}
+
+type NewsTone = "green" | "blue" | "amber" | "red" | "neutral";
+
+/** Ligne de la synthèse « Quoi de neuf » : libellé, ton, issues ou PR concernées. */
+export interface NewsLine {
+  key: string;
+  label: string;
+  items: NewsItem[];
+  tone: NewsTone;
+  kind: "issue" | "pull";
+}
+
+/** Lignes de la synthèse « Quoi de neuf », nouveautés d'abord, puis les alertes (CI, revues). */
+export function newsLines(n: WhatsNew): NewsLine[] {
+  const line = (
+    key: string,
+    one: string,
+    many: string,
+    tone: NewsTone,
+    kind: "issue" | "pull",
+    items: NewsItem[],
+  ) => ({ key, one, many, tone, kind, items });
+  const releases = n.releases.map((r) => ({
+    number: r.pull_request ?? 0,
+    title: `Version ${r.version}${r.tag ? ` (${r.tag})` : ""}`,
+  }));
+  return [
+    line("releases", "release livrée", "releases livrées", "green", "pull", releases),
+    line("closed", "issue terminée", "issues terminées", "green", "issue", n.closed),
+    line("merged", "PR fusionnée", "PR fusionnées", "blue", "pull", n.merged),
+    line(
+      "answers",
+      "réponse du client reçue",
+      "réponses du client reçues",
+      "blue",
+      "issue",
+      n.answers,
+    ),
+    line("opened", "nouvelle issue", "nouvelles issues", "neutral", "issue", n.opened),
+    line("failing", "PR à la CI rouge", "PR à la CI rouge", "red", "pull", n.failing),
+    line("to_review", "PR en attente de revue", "PR en attente de revue", "amber", "pull", n.to_review),
+  ]
+    .filter((l) => l.items.length > 0)
+    .map((l) => ({
+      key: l.key,
+      label: `${l.items.length} ${l.items.length > 1 ? l.many : l.one}`,
+      items: l.items,
+      tone: l.tone,
+      kind: l.kind,
+    }));
+}
+
 /** `planifier` (`context = "planning"`). */
 export function planningContext(repo: string): { type: "planning"; repo: string } {
   return { type: "planning", repo };
@@ -248,6 +450,8 @@ const actionLabels: Record<string, string> = {
   "developper-sprint": "Développer le sprint",
   "implementer-issue": "Implémenter",
   "relire-valider": "Relire et valider",
+  "rediger-bilan": "Rédiger le bilan",
+  "trier-issues": "Trier les issues",
 };
 
 export function actionLabel(action: string | undefined): string | null {
@@ -666,6 +870,8 @@ export interface PlanningTask {
   progress: number;
   milestone: boolean;
   issue?: number | null;
+  /** Jalon de la roadmap lié : sa fin estimée est comparée à l'échéance de la tâche. */
+  jalon?: string | null;
   notes?: string;
 }
 
@@ -732,6 +938,8 @@ export interface SprintSummary {
   start_defaults?: StartDefaults;
   /** Issue d'état déjà créée par les jalons (reprise au démarrage). */
   state_issue?: { number: number; url: string };
+  /** Charge de l'équipe sur les issues du sprint (membres, autres assignés, non assignées). */
+  workload?: Workload[];
 }
 
 export type PrState = "draft" | "open" | "merged" | "closed";

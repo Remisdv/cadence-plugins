@@ -19,18 +19,22 @@ import {
   issueTypeTone,
   priorityInfo,
   reviewContext,
+  waitingLabel,
   withGroup,
   type PullRequestList,
   type RoadmapPlan,
+  type StageAges,
 } from "../domain";
 import { CiStatus, Diffstat, Loading, PrStateIcon, ToolError, VersionBadge } from "../components";
 import {
+  issueRoute,
   parseIssueRoute,
   pullRequestFor,
   pullsForIssue,
   reviewBlockReason,
   type IssueDetail,
   type PullsLookup,
+  type RelatedIssue,
 } from "../issues";
 import { Markdown } from "../MarkdownText";
 import { formatAgo, isOpenPr, plural, prStateMeta } from "../planning";
@@ -94,6 +98,14 @@ function IssueDetailPane({ repo, number }: { repo: string; number: number }) {
   );
   const plan = useTool<RoadmapPlan>("roadmap", { repo }, String(tick));
   const issue = data && data.repo === repo && data.number === number ? data : null;
+  // Âge de l'étape (domaines à pipeline) : « en attente depuis 6 jours », relance proposée.
+  const ages = useTool<StageAges>(
+    "stage_ages",
+    { repo, numbers: [number] },
+    String(tick),
+    !!issue?.stage,
+  );
+  const age = ages.data?.issues.find((a) => a.number === number) ?? null;
 
   if (error && !issue) {
     return (
@@ -228,7 +240,80 @@ function IssueDetailPane({ repo, number }: { repo: string; number: number }) {
               <Empty>personne</Empty>
             )}
           </Property>
+          {issue.native_type && (
+            <Property label="Type GitHub">
+              <Badge tone="muted">{issue.native_type}</Badge>
+            </Property>
+          )}
+          {issue.parent != null && (
+            <Property label="Parente">
+              <IssueLink repo={repo} number={issue.parent} />
+            </Property>
+          )}
+          {age && (
+            <Property label="Étape">
+              <span className="flex flex-wrap items-center gap-1.5 text-body-sm text-tx2">
+                {age.stage_label}
+                {age.wait && age.days != null && (
+                  <Badge tone={age.overdue ? "amber" : "muted"}>{waitingLabel(age.days)}</Badge>
+                )}
+              </span>
+            </Property>
+          )}
         </dl>
+
+        {age?.wait && !closed && (
+          <Callout tone={age.overdue ? "warning" : "info"} icon="clock">
+            <div className="flex flex-col gap-2">
+              <span>
+                {age.overdue
+                  ? `En attente ${waitingLabel(age.days)} : au-delà du délai de ${plural(ages.data?.relance_days ?? 5, "jour")}, une relance est conseillée.`
+                  : `En attente ${waitingLabel(age.days)}.`}
+              </span>
+              <span>
+                <Button
+                  size="xs"
+                  variant={age.overdue ? "primary" : "secondary"}
+                  icon="pen"
+                  title="L'IA rédige la relance à partir de l'historique de l'issue et des documents du projet"
+                  onClick={() =>
+                    void cadence
+                      .runAction("rediger-relance", issueContext(issue))
+                      .catch((e: unknown) =>
+                        cadence.notify(isCadenceError(e) ? e.message : String(e), "error"),
+                      )
+                  }
+                >
+                  Rédiger la relance
+                </Button>
+              </span>
+            </div>
+          </Callout>
+        )}
+
+        {(issue.sub_issue_list?.length ?? 0) > 0 && (
+          <section className="flex flex-col gap-2">
+            <SectionLabel>
+              Sous-issues · {issue.sub_issues?.completed ?? 0}/{issue.sub_issues?.total ?? 0}
+            </SectionLabel>
+            {issue.sub_issue_list!.map((sub) => (
+              <RelatedRow key={sub.number} repo={repo} issue={sub} />
+            ))}
+          </section>
+        )}
+        {(issue.blocked_by_list?.length ?? 0) > 0 && (
+          <section className="flex flex-col gap-2">
+            <SectionLabel>Bloquée par</SectionLabel>
+            {issue.blocked_by_list!.map((b) => (
+              <RelatedRow key={b.number} repo={repo} issue={b} />
+            ))}
+            {(issue.blocked ?? 0) > 0 && (
+              <p className="text-caption text-tx3">
+                Tant qu'une de ces issues est ouverte hors du sprint, celle-ci n'y entre pas.
+              </p>
+            )}
+          </section>
+        )}
 
         <section className="flex flex-col gap-2">
           <SectionLabel>Pull requests liées</SectionLabel>
@@ -271,6 +356,38 @@ function IssueDetailPane({ repo, number }: { repo: string; number: number }) {
           onChanged={() => setTick((t) => t + 1)}
         />
       </aside>
+    </div>
+  );
+}
+
+/** Lien vers une autre issue du dépôt (vue `issue`). */
+function IssueLink({ repo, number, title }: { repo: string; number: number; title?: string }) {
+  return (
+    <button
+      type="button"
+      className="min-w-0 truncate text-left text-body-sm text-tx2 hover:text-clay"
+      onClick={() => void cadence.navigate("issue", issueRoute({ repo, number }, "issues"))}
+    >
+      <span className="mono text-tx3">#{number}</span>
+      {title ? ` ${title}` : ""}
+    </button>
+  );
+}
+
+/** Sous-issue ou bloqueur : état, numéro, titre, story points. */
+function RelatedRow({ repo, issue }: { repo: string; issue: RelatedIssue }) {
+  const closed = issue.state === "closed";
+  return (
+    <div className="flex items-center gap-2 rounded-field border border-line bg-p2 px-2.5 py-1.5">
+      <Icon
+        name={closed ? "check" : "issue"}
+        size={13}
+        className={closed ? "text-purple" : "text-green"}
+      />
+      <span className={cn("min-w-0 grow", closed && "line-through opacity-70")}>
+        <IssueLink repo={repo} number={issue.number} title={issue.title} />
+      </span>
+      {issue.points != null && <Badge mono>{issue.points} SP</Badge>}
     </div>
   );
 }

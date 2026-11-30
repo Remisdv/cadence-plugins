@@ -380,6 +380,33 @@ function Team({ repo, me }: { repo: string; me: string | null }) {
   const members = team.data?.collaborators ?? [];
   const invitations = team.data?.invitations ?? [];
 
+  /**
+   * Capacité par sprint d'une personne (story points), enregistrée dans l'état partagé du dépôt
+   * (`team_save`) : l'écran Sprint compare la charge assignée à cette capacité. Vide : retirée.
+   */
+  const saveCapacity = (who: string, raw: string) => {
+    const value = raw.trim() === "" ? null : Number(raw);
+    if (value !== null && (!Number.isInteger(value) || value < 0 || value > 200)) {
+      setError("Capacité : un nombre entier de story points, de 0 à 200 par sprint.");
+      return;
+    }
+    const before = members.find((m) => m.login === who)?.capacity ?? null;
+    if (before === value) return;
+    const byLogin = new Map<string, { login: string; capacity: number | null }>();
+    for (const t of team.data?.team ?? []) {
+      byLogin.set(t.login.toLowerCase(), { login: t.login, capacity: t.capacity ?? null });
+    }
+    byLogin.set(who.toLowerCase(), { login: who, capacity: value });
+    const next = [...byLogin.values()].filter((m) => m.capacity !== null);
+    void run(
+      `cap:${who}`,
+      () => cadence.call("team_save", { repo, members: next }),
+      value === null
+        ? `Capacité de ${who} retirée.`
+        : `Capacité de ${who} : ${value} story points par sprint.`,
+    );
+  };
+
   return (
     <>
       <SectionLabel className="mt-2">Équipe · {members.length}</SectionLabel>
@@ -454,6 +481,27 @@ function Team({ repo, me }: { repo: string; me: string | null }) {
                 {m.login}
                 {m.login === me && <span className="ml-1.5 font-sans text-caption text-tx3">(vous)</span>}
               </span>
+              <label
+                className="flex items-center gap-1.5 text-caption text-tx3"
+                title="Story points que cette personne peut prendre par sprint (charge de l'écran Sprint)"
+              >
+                <Input
+                  key={`${m.login}-${m.capacity ?? ""}`}
+                  size="sm"
+                  mono
+                  type="number"
+                  min={0}
+                  max={200}
+                  placeholder="–"
+                  aria-label={`Capacité de ${m.login} par sprint`}
+                  className="w-[64px]"
+                  defaultValue={m.capacity ?? ""}
+                  disabled={busy !== null}
+                  onBlur={(e) => saveCapacity(m.login, e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                />
+                SP / sprint
+              </label>
               <span className="text-caption text-tx3">{permissionLabel(m.role)}</span>
               {m.login !== me && (
                 <Button

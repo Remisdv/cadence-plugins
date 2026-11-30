@@ -10,6 +10,8 @@ import { issueStatuses, statusOrder } from "./domain";
 export interface Stage {
   id: string;
   label: string;
+  /** Étape d'attente (réponse, validation) : relance proposée passé le délai `relance_days`. */
+  wait?: boolean;
 }
 
 export interface CategoryView {

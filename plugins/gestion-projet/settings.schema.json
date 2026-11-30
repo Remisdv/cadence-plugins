@@ -33,6 +33,14 @@
       "default": "docs/intern",
       "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._ -]+)*$",
       "maxLength": 120
+    },
+    "relance_days": {
+      "type": "integer",
+      "title": "Délai de relance (jours)",
+      "description": "Jours d'attente (réponse du client, relecture d'un document…) après lesquels une issue à une étape d'attente est signalée et une relance proposée.",
+      "default": 5,
+      "minimum": 1,
+      "maximum": 60
     }
   }
 }

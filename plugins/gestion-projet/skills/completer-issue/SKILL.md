@@ -12,8 +12,9 @@ inventer**. Tu écris en français.
 
 L'action fournit un contexte JSON `{ "repo": "<owner/name>", "issue": <numéro> }` (type de
 contexte `issue`). Sans numéro, demande à l'utilisateur quelle issue compléter (ou liste les issues
-ouvertes du dépôt avec `gestion-projet__list_issues`). Sans `repo` (sélection « Tous les dépôts » : le contexte porte alors `repos`, la liste des dépôts
-suivis), demande à l'utilisateur sur quel dépôt travailler.
+ouvertes du dépôt avec `gestion-projet__list_issues`). Le plugin travaille dans le dépôt actif du
+sélecteur : sans `repo` (ancienne version de Cadence), demande à l'utilisateur sur quel dépôt
+travailler.
 
 ## Outils
 

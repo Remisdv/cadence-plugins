@@ -13,8 +13,7 @@ roadmap, à partir de son objectif. Tu écris en français.
 `{ "type": "jalon", "repo": "<owner/name>", "jalon": "<identifiant>", "jalon_name": "<nom>" }`. Sans `jalon`,
 demande à l'utilisateur quel jalon alimenter (liste-les avec `roadmap`) ; un ancien contexte
 `{ "repo", "version" }` désigne un palier (milestone sans date) : traite ses thèmes comme l'objectif.
-Sans `repo` (sélection « Tous les dépôts » : le contexte porte alors `repos`, la liste des dépôts
-suivis), demande à l'utilisateur sur quel dépôt travailler.
+Sans `repo` (ancienne version de Cadence), demande à l'utilisateur sur quel dépôt travailler.
 
 ## Outils
 
@@ -65,7 +64,8 @@ les chercher. Sans document, continue normalement.
    - **recouvrement** partiel éventuel avec une issue existante, avec son numéro
      (« Recouvre partiellement #159 ») ;
    - corps en sections : `## Contexte`, `## Attendu` (liste), `## Critères d'acceptation`
-     (cases `- [ ]`), `## Dépendances` (« Dépend de #12 » ou « Aucune ») ;
+     (cases `- [ ]`), `## Dépendances` (« Dépend de #12 » ou « Aucune »), dépendances aussi
+     passées en `blocked_by` à `create_issue` (relations natives de GitHub) ;
    - type parmi `feat`, `fix`, `chore`, `perf`, `docs` ; au plus trois labels de domaine
      (`area/auth`…), jamais `type/*`, `status/*`, `estimate/*`, `sp/*`, `priority/*` à la main ;
    - catégorie (`category`) parmi celles de `list_categories` ;

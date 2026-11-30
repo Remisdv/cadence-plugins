@@ -1847,3 +1847,59 @@ async fn summarizes_what_changed_since_the_last_visit() {
         .unwrap();
     assert!(text(&bad).contains("Date invalide"));
 }
+
+/// Livraison : une PR de release à la CI rouge n'est jamais fusionnée, ni à la clôture ni par
+/// « Fusionner maintenant » ; la release reste bloquée avec la raison.
+#[tokio::test]
+async fn never_ships_a_release_with_failing_ci() {
+    let (s, fake) = crm().await;
+    start_one_day(&s, 1).await;
+    {
+        let mut f = fake.lock().unwrap();
+        f.workflows = 1;
+        f.failing_checks = true;
+        f.branches.insert("release/0.1.0".into(), "travail".into());
+    }
+    data(
+        &s.project_close_sprint(Parameters(CloseSprintParams {
+            repo: CRM.into(),
+            version: Some("0.1.0".into()),
+            to_backlog: vec![],
+        }))
+        .await
+        .unwrap(),
+    );
+    let release = |s: GestionProjet| async move {
+        let sum = summary(&s).await;
+        sum["project"]["sprints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["version"] == "0.1.0")
+            .unwrap()["release"]
+            .clone()
+    };
+    let r = release(s.clone()).await;
+    assert_eq!(r["status"], "blocked", "{r}");
+    assert!(r["message"].as_str().unwrap().contains("CI en échec"), "{r}");
+    // « Fusionner maintenant » ne passe pas outre.
+    let _ = s
+        .project_ship_release(Parameters(ShipReleaseParams {
+            repo: CRM.into(),
+            version: "0.1.0".into(),
+        }))
+        .await
+        .unwrap();
+    assert_eq!(release(s.clone()).await["status"], "blocked");
+    let f = fake.lock().unwrap();
+    assert!(
+        f.pulls.iter().all(|p| p["merged_at"].is_null()),
+        "aucune PR fusionnée : {:?}",
+        f.pulls
+    );
+    assert!(
+        f.requests.iter().all(|r| !r.ends_with("/merge")),
+        "{:?}",
+        f.requests
+    );
+}
