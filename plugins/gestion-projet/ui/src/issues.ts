@@ -5,6 +5,7 @@
  */
 import type { Issue, IssueType, PullRequest } from "./domain";
 import { isOpenPr } from "./planning";
+import { MAX_ASSIGNEES } from "./assignees";
 
 /* ---------- Tri ---------- */
 
@@ -227,6 +228,8 @@ export interface IssueForm {
   milestone: string;
   /** Catégorie (`list_categories`) ; vide : sans catégorie. */
   category?: string;
+  /** Logins GitHub assignés (`list_assignees`) ; vide : personne. */
+  assignees?: string[];
 }
 
 /** Arguments de `create_issue`, ou le message d'erreur à afficher. */
@@ -243,6 +246,8 @@ export function createIssueArgs(
     (!Number.isInteger(form.priority) || form.priority < 0 || form.priority > 5)
   )
     return { ok: false, error: "Priorité : 0 (socle) à 5." };
+  if ((form.assignees?.length ?? 0) > MAX_ASSIGNEES)
+    return { ok: false, error: `${MAX_ASSIGNEES} assignés au plus (limite GitHub).` };
   const args: Record<string, unknown> = { repo: form.repo, title };
   if (form.body.trim()) args.body = form.body.trim();
   if (form.type) args.type = form.type;
@@ -250,6 +255,7 @@ export function createIssueArgs(
   if (form.priority !== null) args.priority = form.priority;
   if (form.milestone.trim()) args.milestone = form.milestone.trim();
   if (form.category) args.category = form.category;
+  if (form.assignees?.length) args.assignees = form.assignees;
   return { ok: true, args };
 }
 

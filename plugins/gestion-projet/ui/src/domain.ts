@@ -327,6 +327,8 @@ export interface ViewMeta {
 export const views = {
   sprint: { title: "Sprint en cours", icon: "sprint" },
   issues: { title: "Issues", icon: "issue" },
+  /** Issues assignées au compte connecté (table « Issues » filtrée). */
+  "mes-issues": { title: "Mes issues", icon: "user" },
   categories: { title: "Catégories", icon: "layers" },
   /** Détail d'une issue (`{ repo, number }`), hors de la barre du plugin. */
   issue: { title: "Issue", icon: "issue" },

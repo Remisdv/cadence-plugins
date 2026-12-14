@@ -2,8 +2,8 @@
  * Hôte simulé pour `pnpm dev` hors de Cadence : deux dépôts suivis (service `repos` simulé) et
  * des issues, versions, pull requests et releases d'exemple, sans réseau. `?view=sprint`,
  * `roadmap`, `versions`, `pull-requests` ou `setup-depots` ouvre une vue (`&version=0.1.2` : détail
- * d'une version ; `?view=issue&number=156` : détail d'une issue). Dans Cadence (iframe), ce
- * module n'est pas utilisé.
+ * d'une version ; `?view=issue&number=156` : détail d'une issue ; `?view=mes-issues` : issues
+ * assignées au compte simulé RemiSDV). Dans Cadence (iframe), ce module n'est pas utilisé.
  */
 import type { MockHostOptions } from "@cadence/plugin-sdk";
 import type {
@@ -74,12 +74,14 @@ const issues: Issue[] = [
   }),
   issue("RemiSDV/cadence", 149, "Connexion GitHub par device flow", {
     status: "review",
+    assignees: ["camille-dev", "RemiSDV"],
     points: 8,
     priority: 0,
     labels: ["type/feat", "status/review", "sp/8", "priority/0", "area/auth"],
   }),
   issue("RemiSDV/cadence", 157, "Pagination des issues au-delà de 100", {
     type: "fix",
+    assignees: ["julie-qa"],
     status: "review",
     points: 2,
     priority: 2,
@@ -112,6 +114,7 @@ const issues: Issue[] = [
   }),
   issue("RemiSDV/cadence", 171, "Lister les informations manquantes pour cadrer la V1", {
     type: null,
+    assignees: ["marc"],
     milestone: null,
     priority: 1,
     points: 3,
@@ -126,6 +129,7 @@ const issues: Issue[] = [
   }),
   issue("RemiSDV/cadence", 173, "Identifier et coter les risques du projet", {
     type: null,
+    assignees: ["camille-dev", "marc", "julie-qa", "RemiSDV"],
     milestone: null,
     priority: 2,
     category: "analyse-risques",
@@ -276,6 +280,29 @@ const team: {
   ],
   invitations: [{ id: 41, login: "alex-design", avatar_url: null, role: "triage" }],
 };
+
+/** Avatar simulé façon identicon GitHub (motif symétrique 5×5 tiré du login), sans réseau. */
+function identicon(login: string): string {
+  let h = 2166136261;
+  for (const c of login) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  const hue = h % 360;
+  const cells: string[] = [];
+  for (let y = 0; y < 5; y++)
+    for (let x = 0; x < 3; x++)
+      if ((h >>> (y * 3 + x)) & 1)
+        for (const cx of new Set([x, 4 - x]))
+          cells.push(`<rect x="${cx}" y="${y}" width="1" height="1"/>`);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.5 -0.5 6 6"><rect x="-0.5" y="-0.5" width="6" height="6" fill="#f0f0f0"/><g fill="hsl(${hue} 55% 55%)">${cells.join("")}</g></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+/** Membres assignables (`list_assignees`) : l'équipe et deux membres de l'organisation ; « marc »
+ * sans avatar (initiales en repli). */
+const assignable = () => [
+  ...team.members.map((m) => ({ login: m.login, avatar_url: identicon(m.login) })),
+  { login: "julie-qa", avatar_url: identicon("julie-qa") },
+  { login: "marc", avatar_url: null },
+];
 
 const accountRepos: Omit<AccountRepo, "followed">[] = [
   { full_name: "RemiSDV/cadence", private: false, description: "Hôte de bureau", updated_at: null },
@@ -1245,13 +1272,22 @@ export const devHost: MockHostOptions = {
     selection: { kind: "one", repo: "RemiSDV/cadence" },
   },
   tools: {
-    list_issues: ({ repo, state }) => {
+    list_issues: ({ repo, state, assignee }) => {
       const wanted = (state as string | undefined) ?? "open";
+      const who = (assignee as string | undefined)?.toLowerCase();
       return {
         repo: (repo as string | undefined) ?? null,
         repos: repo ? [repo] : ["RemiSDV/cadence", "RemiSDV/cadence-plugins"],
         issues: issues.filter(
-          (i) => (!repo || i.repo === repo) && (wanted === "all" || i.state === wanted),
+          (i) =>
+            (!repo || i.repo === repo) &&
+            (wanted === "all" || i.state === wanted) &&
+            (!who ||
+              (who === "none"
+                ? i.assignees.length === 0
+                : who === "*"
+                  ? i.assignees.length > 0
+                  : i.assignees.some((a) => a.toLowerCase() === who))),
         ),
         page: 1,
         has_more: false,
@@ -1285,8 +1321,9 @@ export const devHost: MockHostOptions = {
         ],
       };
     },
-    create_issue: ({ repo, title, type, points, priority, milestone, category }) => {
+    create_issue: ({ repo, title, type, points, priority, milestone, category, assignees }) => {
       const created = issue(String(repo), 190 + issues.length, String(title), {
+        assignees: (assignees as string[] | undefined) ?? [],
         category: (category as string | undefined) ?? null,
         type: (type as Issue["type"]) ?? null,
         points: (points as number | undefined) ?? null,
@@ -1312,6 +1349,15 @@ export const devHost: MockHostOptions = {
       if (args.state === "open") Object.assign(found, { state: "open", status: "todo" });
       if (args.status) found.status = args.status as Issue["status"];
       if ("priority" in args) found.priority = (args.priority as number | null) ?? null;
+      if (Array.isArray(args.assignees)) {
+        const known = assignable().map((a) => a.login.toLowerCase());
+        if (args.assignees.length > 10) throw new Error("GitHub : 10 assignés au plus par issue.");
+        // Comme GitHub : un login qui ne peut pas être assigné est refusé.
+        const unknown = (args.assignees as string[]).find((a) => !known.includes(a.toLowerCase()));
+        if (unknown)
+          throw new Error(`GitHub : « ${unknown} » ne peut pas être assigné à ce dépôt.`);
+        found.assignees = [...(args.assignees as string[])];
+      }
       if (typeof args.category === "string") {
         found.category = args.category || null;
         const pipeline = domainOf(found.category)?.pipeline;
@@ -1334,7 +1380,7 @@ export const devHost: MockHostOptions = {
     get_account: () => ({
       login: "RemiSDV",
       name: "Rémi Lhuillier",
-      avatar_url: null,
+      avatar_url: identicon("RemiSDV"),
       orgs: ["cadence-org"],
       repos: [],
     }),
@@ -1359,13 +1405,25 @@ export const devHost: MockHostOptions = {
       accountRepos.unshift(repo);
       return { ...repo, admin: true, followed: false };
     },
+    list_assignees: ({ repo, query }) => {
+      const q = String(query ?? "").toLowerCase();
+      return {
+        repo,
+        assignees: assignable()
+          .filter((a) => !q || a.login.toLowerCase().includes(q))
+          .sort((a, b) => a.login.toLowerCase().localeCompare(b.login.toLowerCase())),
+        truncated: false,
+      };
+    },
     list_collaborators: ({ repo }) => ({
       repo,
       collaborators: team.members,
       invitations: team.invitations,
     }),
     invite_collaborator: ({ repo, login, permission }) => {
-      const already = team.members.some((m) => m.login.toLowerCase() === String(login).toLowerCase());
+      const already = team.members.some(
+        (m) => m.login.toLowerCase() === String(login).toLowerCase(),
+      );
       if (!already)
         team.invitations.push({
           id: Date.now() % 100000,

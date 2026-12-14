@@ -170,6 +170,25 @@ describe("groupes de la table", () => {
     expect(groupIssues([], "none", domains)).toEqual([]);
   });
 
+  it("groupe par assigné : moi d'abord, une issue dans le groupe de chacun, non assignées en dernier", () => {
+    const people = [
+      issue(1, { assignees: ["zoe", "RemiSDV"] }),
+      issue(2, { assignees: ["Camille"] }),
+      issue(3),
+      issue(4, { assignees: ["remisdv"] }),
+    ];
+    const g = groupIssues(people, "assignee", domains, undefined, "RemiSDV");
+    expect(g.map((x) => [x.key, x.label, x.person])).toEqual([
+      ["remisdv", "RemiSDV (moi)", "RemiSDV"],
+      ["camille", "Camille", "Camille"],
+      ["zoe", "zoe", "zoe"],
+      ["∅", "Non assignées", undefined],
+    ]);
+    expect(g[0]!.items.map((i) => i.number)).toEqual([1, 4]);
+    expect(g[2]!.items.map((i) => i.number)).toEqual([1]);
+    expect(g[0]!.color).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
   it("répartit les états d'un groupe", () => {
     expect(statusShares(list).map((s) => [s.status, s.count])).toEqual([
       ["todo", 2],

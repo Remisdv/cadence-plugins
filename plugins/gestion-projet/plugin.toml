@@ -31,6 +31,13 @@ title = "Issues"
 icon = "issue"
 section = "Pilotage"
 
+# Raccourci : issues assignées au compte GitHub connecté (même table que « Issues »).
+[[ui.views]]
+id = "mes-issues"
+title = "Mes issues"
+icon = "user"
+section = "Pilotage"
+
 # Taxonomie des issues (domaine › catégorie), personnalisable par dépôt.
 [[ui.views]]
 id = "categories"

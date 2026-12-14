@@ -10,6 +10,10 @@
  * - Catégorie, état, étape (domaines à pipeline : échanges client, documents) et priorité se
  *   changent dans la cellule (`update_issue`) ; un changement d'étape demande une note, historisée
  *   en commentaire de l'issue.
+ * - Assignés façon Monday : avatars GitHub dans la cellule, un clic ouvre les membres assignables
+ *   du dépôt (`list_assignees`, avec recherche) pour ajouter ou retirer (`update_issue`). Filtre
+ *   « Assigné à » (dont « Non assignées »), regroupement par personne, et vue `mes-issues` (issues
+ *   assignées au compte connecté, `get_account`).
  * - Un clic sur le titre ouvre le détail (vue `issue`). Au survol : « Compléter », « Implémenter ».
  *
  * Regroupement, tri, colonnes, groupes repliés et largeur de l'arbre sont gardés dans le
@@ -18,7 +22,6 @@
 import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { cadence, isCadenceError, type RunUpdate } from "@cadence/plugin-sdk";
 import {
-  Avatar,
   Badge,
   Button,
   Callout,
@@ -42,7 +45,6 @@ import {
   Spinner,
   Textarea,
   cn,
-  initialsOf,
 } from "@cadence/ui";
 import {
   displayLabels,
@@ -80,6 +82,16 @@ import {
   type IssueGroup,
   type Stage,
 } from "../categories";
+import { AssigneeMenu, AvatarStack, UserAvatar } from "../AssigneePicker";
+import {
+  assigneeQuery,
+  filterPeople,
+  matchesAssignee,
+  personLabel,
+  sameLogin,
+  type Assignee,
+  type AssigneeFilter,
+} from "../assignees";
 import {
   NoRepos,
   PageHeader,
@@ -99,6 +111,7 @@ import {
   type IssueSort,
 } from "../issues";
 import { compareVersions } from "../planning";
+import { useAssignees, useMe } from "../useAssignees";
 import { useCategories } from "../useCategories";
 import { useLiveRefresh } from "../useLiveRefresh";
 import { useRepos } from "../useRepos";
@@ -128,7 +141,7 @@ const columns: { id: Column; label: string; width: string; min: number }[] = [
   { id: "priority", label: "Priorité", width: "72px", min: 72 },
   { id: "points", label: "SP", width: "46px", min: 46 },
   { id: "milestone", label: "Version", width: "72px", min: 72 },
-  { id: "assignees", label: "Assignés", width: "70px", min: 70 },
+  { id: "assignees", label: "Assignés", width: "150px", min: 150 },
 ];
 
 interface Prefs {
@@ -221,13 +234,25 @@ interface StageChange {
   from: Stage | null;
 }
 
-export function IssuesView() {
+/** Filtre « Assigné à » de la vue ; « moi » attend le login du compte connecté. */
+type WhoFilter = AssigneeFilter | { kind: "me" };
+
+/**
+ * Table des issues ; `mine` : vue « Mes issues » (issues assignées au compte connecté, filtre
+ * figé).
+ */
+export function IssuesView({ mine = false }: { mine?: boolean }) {
   const [state, setState] = useState<StateFilter>("open");
   const [prefs, setPrefs] = usePrefs();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<CategoryFilter>({ kind: "all" });
+  const [whoFilter, setWho] = useState<WhoFilter>(mine ? { kind: "me" } : { kind: "all" });
+  const me = useMe();
+  // « Moi » : filtre par login une fois le compte lu ; `null` tant qu'il ne l'est pas.
+  const who: AssigneeFilter | null =
+    whoFilter.kind !== "me" ? whoFilter : me ? { kind: "login", login: me } : null;
   const [dialog, setDialog] = useState<
-    { kind: "create"; category: string | null } | { kind: "document" } | null
+    { kind: "create"; category: string | null; assignees: string[] } | { kind: "document" } | null
   >(null);
   const [stageChange, setStageChange] = useState<StageChange | null>(null);
   const { repos, selection, error: reposError } = useRepos();
@@ -236,12 +261,21 @@ export function IssuesView() {
   const ready = selection !== null && (repos?.length ?? 0) > 0;
   const followed = (repos ?? []).map((r) => r.fullName);
   const shown = repo ? [repo] : followed;
+  // Filtre « Assigné à » appliqué par GitHub (liste complète au-delà de 100 issues), puis ici
+  // (issues créées ou réassignées depuis la lecture).
+  const assignee = who ? assigneeQuery(who) : undefined;
   const { data, error, loading, reload } = useTool<IssueList>(
     "list_issues",
-    repo ? { repo, state, per_page: 100 } : { state, per_page: 100 },
+    {
+      ...(repo ? { repo } : {}),
+      state,
+      per_page: 100,
+      ...(assignee ? { assignee } : {}),
+    },
     "",
-    ready,
+    ready && who !== null,
   );
+  const team = useAssignees(shown, ready);
   const categories = useCategories(shown, ready);
   useLiveRefresh(shown, () => {
     reload();
@@ -283,14 +317,16 @@ export function IssuesView() {
     : [];
   const domains = categories.domains;
   const index = useMemo(() => indexCategories(domains ?? []), [domains]);
-  const searched = listed.filter((i) => matchesSearch(i, search));
+  const searched = listed.filter(
+    (i) => matchesSearch(i, search) && (!who || matchesAssignee(i, who)),
+  );
   const counts = countByCategory(searched, index);
   const visible = sortIssues(
     searched.filter((i) => matchesFilter(i, filter, index)),
     prefs.sort,
     (i) => jalonOrder?.get(issueKey(i)) ?? null,
   );
-  const groups = groupIssues(visible, prefs.groupBy, domains ?? [], compareVersions);
+  const groups = groupIssues(visible, prefs.groupBy, domains ?? [], compareVersions, me ?? null);
   const shownColumns = columns.filter(
     (c) =>
       !prefs.hidden.includes(c.id) &&
@@ -307,10 +343,20 @@ export function IssuesView() {
       });
       setEdited((e) => ({ ...e, [issueKey(issue)]: { ...issue, ...updated, repo: issue.repo } }));
       if (done) setToast({ id: Date.now(), text: done });
+      return true;
     } catch (e) {
       await cadence.notify(isCadenceError(e) ? e.message : String(e), "error");
+      return false;
     }
   };
+  // Assignés : affichés tout de suite, comme dans Monday ; rétablis si GitHub refuse.
+  const setAssignees = async (issue: Issue, assignees: string[]) => {
+    const key = issueKey(issue);
+    setEdited((e) => ({ ...e, [key]: { ...issue, assignees } }));
+    if (!(await save(issue, { assignees }))) setEdited((e) => ({ ...e, [key]: issue }));
+  };
+  const people = filterPeople(team.all, listed, me ?? null);
+  const invite = () => void cadence.navigate("setup-depots");
   const setStatus = (issue: Issue, status: IssueStatus) => {
     if (status === issue.status) return;
     void save(
@@ -336,7 +382,8 @@ export function IssuesView() {
       ),
       action: {
         label: `Voir #${issue.number}`,
-        onClick: () => void cadence.navigate("issue", issueRoute(issue, "issues")),
+        onClick: () =>
+          void cadence.navigate("issue", issueRoute(issue, mine ? "mes-issues" : "issues")),
       },
     });
     reload();
@@ -349,6 +396,9 @@ export function IssuesView() {
         : [...prefs.collapsed, id],
     });
   };
+  // « + » d'un groupe de personne : l'issue créée lui est assignée ; vue « Mes issues » : à moi.
+  const assigneesOfGroup = (group: IssueGroup<Issue>): string[] =>
+    group.person ? [group.person] : mine && me ? [me] : [];
   const categoryOfGroup = (group: IssueGroup<Issue>): string | null =>
     prefs.groupBy === "category" && index.has(group.key)
       ? group.key
@@ -365,8 +415,8 @@ export function IssuesView() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader
-        icon="issue"
-        title="Issues"
+        icon={mine ? "user" : "issue"}
+        title={mine ? "Mes issues" : "Issues"}
         subtitle={
           (repo || (all && repos)) && <SelectionLabel repo={repo} count={repos?.length ?? 0} />
         }
@@ -385,6 +435,28 @@ export function IssuesView() {
             className="w-[180px] pl-8"
           />
         </div>
+        {!mine && (
+          <>
+            <Button
+              size="sm"
+              icon="user"
+              aria-pressed={whoFilter.kind === "me"}
+              variant={whoFilter.kind === "me" ? "primary" : undefined}
+              title="Issues qui me sont assignées"
+              onClick={() => setWho(whoFilter.kind === "me" ? { kind: "all" } : { kind: "me" })}
+              disabled={!ready || me === null}
+            >
+              Mes issues
+            </Button>
+            <AssigneeFilterMenu
+              value={whoFilter}
+              me={me ?? null}
+              people={people}
+              onChange={setWho}
+              disabled={!ready}
+            />
+          </>
+        )}
         <DisplayMenu prefs={prefs} setPrefs={setPrefs} />
         <Button
           size="sm"
@@ -400,7 +472,11 @@ export function IssuesView() {
           variant="primary"
           icon="plus"
           onClick={() =>
-            setDialog({ kind: "create", category: filter.kind === "category" ? filter.id : null })
+            setDialog({
+              kind: "create",
+              category: filter.kind === "category" ? filter.id : null,
+              assignees: who?.kind === "login" ? [who.login] : mine && me ? [me] : [],
+            })
           }
           disabled={!ready}
         >
@@ -445,6 +521,16 @@ export function IssuesView() {
             </div>
           )}
           {ready && error && <ToolError message={error.message} />}
+          {ready && whoFilter.kind === "me" && me === null && (
+            <Callout tone="warning" className="mb-4">
+              Compte GitHub illisible : impossible de savoir quelles issues vous sont assignées.
+            </Callout>
+          )}
+          {ready && whoFilter.kind === "me" && me === undefined && (
+            <div className="flex items-center gap-2 text-body-sm text-tx3">
+              <Spinner /> Lecture du compte GitHub…
+            </div>
+          )}
           {categories.error && (
             <Callout tone="warning" className="mb-4">
               Catégories illisibles : {categories.error.message}
@@ -472,9 +558,11 @@ export function IssuesView() {
 
           {current && visible.length === 0 && !error && (
             <Card className="p-6 text-center text-body-sm text-tx3">
-              {search || filter.kind !== "all"
-                ? "Aucune issue ne correspond à ce filtre."
-                : "Aucune issue dans ce filtre."}
+              {mine && !search && filter.kind === "all"
+                ? "Aucune issue ne vous est assignée dans ce filtre."
+                : search || filter.kind !== "all" || who?.kind !== "all"
+                  ? "Aucune issue ne correspond à ce filtre."
+                  : "Aucune issue dans ce filtre."}
             </Card>
           )}
 
@@ -489,7 +577,13 @@ export function IssuesView() {
                   onToggle={() => toggleGroup(group.key)}
                   template={template}
                   columns={shownColumns.map((c) => c.id)}
-                  onAdd={() => setDialog({ kind: "create", category: categoryOfGroup(group) })}
+                  onAdd={() =>
+                    setDialog({
+                      kind: "create",
+                      category: categoryOfGroup(group),
+                      assignees: assigneesOfGroup(group),
+                    })
+                  }
                   showRepo={!repo}
                   renderRow={(issue) => (
                     <IssueRow
@@ -502,13 +596,26 @@ export function IssuesView() {
                       domains={domains}
                       index={index}
                       run={runs[issueKey(issue)]}
-                      onOpen={() => void cadence.navigate("issue", issueRoute(issue, "issues"))}
+                      onOpen={() =>
+                        void cadence.navigate(
+                          "issue",
+                          issueRoute(issue, mine ? "mes-issues" : "issues"),
+                        )
+                      }
                       onComplete={() => void complete(issue)}
                       onImplement={() => void implement(issue)}
                       onStatus={(s) => setStatus(issue, s)}
                       onPriority={(p) => void save(issue, { priority: p })}
                       onCategory={(c) => void save(issue, { category: c ?? "" })}
                       onStage={(stage, from) => setStageChange({ issue, stage, from })}
+                      assignable={{
+                        people: team.byRepo[issue.repo] ?? [],
+                        loading: team.loading,
+                        error: team.error,
+                        me: me ?? null,
+                        onInvite: invite,
+                      }}
+                      onAssignees={(next) => void setAssignees(issue, next)}
                     />
                   )}
                 />
@@ -524,6 +631,7 @@ export function IssuesView() {
           initialRepo={repo}
           domains={domains}
           initialCategory={dialog.category}
+          initialAssignees={dialog.assignees}
           onClose={() => setDialog(null)}
           onCreated={onCreated}
         />
@@ -792,6 +900,7 @@ function IssueGroupTable({
           <span className={cn("flex transition-transform", collapsed && "-rotate-90")}>
             <Icon name="chevronDown" size={14} />
           </span>
+          {group.person && <UserAvatar login={group.person} size={20} />}
           <span className="font-display text-title-sm font-semibold">{group.label}</span>
         </button>
         {group.hint && <span className="text-caption text-tx3">{group.hint}</span>}
@@ -874,6 +983,8 @@ function IssueRow({
   onPriority,
   onCategory,
   onStage,
+  assignable,
+  onAssignees,
 }: {
   issue: Issue;
   color: string;
@@ -890,6 +1001,9 @@ function IssueRow({
   onPriority: (priority: number | null) => void;
   onCategory: (category: string | null) => void;
   onStage: (stage: Stage, from: Stage | null) => void;
+  /** Membres assignables du dépôt de l'issue et compte connecté. */
+  assignable: Omit<AssigneeCellProps, "value" | "onChange">;
+  onAssignees: (assignees: string[]) => void;
 }) {
   const running = run && (run.status === "queued" || run.status === "running");
   const labels = displayLabels(issue.labels);
@@ -920,21 +1034,7 @@ function IssueRow({
           <span className="px-2 text-caption text-tx3">–</span>
         );
       case "assignees":
-        return (
-          <span className="flex px-2">
-            {issue.assignees.length === 0 && <span className="text-caption text-tx3">–</span>}
-            {issue.assignees.slice(0, 3).map((a, i) => (
-              <Avatar
-                key={a}
-                initials={initialsOf(a)}
-                size={20}
-                tone="neutral"
-                title={a}
-                className={cn("ring-2 ring-panel", i > 0 && "-ml-1.5")}
-              />
-            ))}
-          </span>
-        );
+        return <AssigneeCell {...assignable} value={issue.assignees} onChange={onAssignees} />;
     }
   };
   return (
@@ -1015,6 +1115,130 @@ function IssueRow({
         )}
       </div>
     </div>
+  );
+}
+
+interface AssigneeCellProps {
+  value: string[];
+  onChange: (assignees: string[]) => void;
+  people: Assignee[];
+  loading: boolean;
+  error: string | null;
+  me: string | null;
+  onInvite: () => void;
+}
+
+/** Cellule « Assignés » : avatars et login ; un clic ouvre les membres assignables du dépôt. */
+function AssigneeCell({ value, ...choice }: AssigneeCellProps) {
+  const [first] = value;
+  return (
+    <AssigneeMenu
+      {...choice}
+      value={value}
+      title={value.length ? `Assignés : ${value.join(", ")}` : "Assigner"}
+      className="flex h-[40px] w-full min-w-0 items-center gap-1.5 px-2 text-left outline-none hover:bg-p3/60 focus-visible:bg-p3"
+    >
+      {first === undefined ? (
+        <span className="flex items-center gap-1.5 text-caption text-tx3">
+          <span className="flex size-5 items-center justify-center rounded-full border border-dashed border-line2">
+            <Icon name="user" size={11} />
+          </span>
+          <span className="opacity-0 group-hover:opacity-100">Assigner</span>
+        </span>
+      ) : (
+        <>
+          <AvatarStack logins={value} />
+          <span className="min-w-0 truncate text-body-sm text-tx2">
+            {first}
+            {value.length > 1 && <span className="text-tx3"> +{value.length - 1}</span>}
+          </span>
+        </>
+      )}
+    </AssigneeMenu>
+  );
+}
+
+/** Filtre « Assigné à » : tout le monde, moi, non assignées, ou un membre. */
+function AssigneeFilterMenu({
+  value,
+  me,
+  people,
+  onChange,
+  disabled,
+}: {
+  value: WhoFilter;
+  me: string | null;
+  people: Assignee[];
+  onChange: (f: WhoFilter) => void;
+  disabled?: boolean;
+}) {
+  const current =
+    value.kind === "me"
+      ? "@me"
+      : value.kind === "none"
+        ? "@none"
+        : value.kind === "login"
+          ? `@login:${value.login}`
+          : "@all";
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button
+          size="sm"
+          icon={value.kind === "login" ? undefined : "user"}
+          title="Filtrer par assigné"
+          disabled={disabled}
+          variant={value.kind === "none" || value.kind === "login" ? "primary" : undefined}
+        >
+          {value.kind === "login" && <UserAvatar login={value.login} size={16} />}
+          {value.kind === "none"
+            ? "Non assignées"
+            : value.kind === "login"
+              ? value.login
+              : "Assigné à"}
+        </Button>
+      </MenuTrigger>
+      <MenuContent align="end" className="max-h-[60vh] w-[250px] overflow-y-auto">
+        <MenuLabel>Assigné à</MenuLabel>
+        <MenuRadioGroup
+          value={current}
+          onValueChange={(v) =>
+            onChange(
+              v === "@all"
+                ? { kind: "all" }
+                : v === "@me"
+                  ? { kind: "me" }
+                  : v === "@none"
+                    ? { kind: "none" }
+                    : { kind: "login", login: v.slice("@login:".length) },
+            )
+          }
+        >
+          <MenuRadioItem value="@all">Tout le monde</MenuRadioItem>
+          {me && (
+            <MenuRadioItem value="@me">
+              <UserAvatar login={me} size={20} />
+              Moi
+            </MenuRadioItem>
+          )}
+          <MenuRadioItem value="@none">
+            <span className="flex size-5 items-center justify-center rounded-full border border-dashed border-line2 text-tx3">
+              <Icon name="user" size={11} />
+            </span>
+            Non assignées
+          </MenuRadioItem>
+          {people.some((p) => !me || !sameLogin(p.login, me)) && <MenuSeparator />}
+          {people
+            .filter((p) => !me || !sameLogin(p.login, me))
+            .map((p) => (
+              <MenuRadioItem key={p.login} value={`@login:${p.login}`}>
+                <UserAvatar login={p.login} size={20} />
+                <span className="truncate">{personLabel(p.login, me)}</span>
+              </MenuRadioItem>
+            ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   );
 }
 

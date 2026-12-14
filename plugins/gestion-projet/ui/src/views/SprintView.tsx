@@ -120,6 +120,7 @@ import { pullRequestFor } from "../issues";
 import { useConversations, type ConversationsState } from "../useConversations";
 import { isSyncFor, POLL_MS, refreshWhenDone, useLiveRefresh } from "../useLiveRefresh";
 import { useSelection } from "../useRepos";
+import { useAssignees } from "../useAssignees";
 import { useTool } from "../useTool";
 
 const notifyError = (e: unknown) =>
@@ -178,6 +179,8 @@ const DEVELOP_TITLE =
 
 export function SprintView() {
   const { repos, repo, shown, ready, error } = useSelection();
+  // Avatars GitHub des assignés sur les cartes du kanban.
+  useAssignees(shown, ready);
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
   // Dépôts dont une conversation du sprint tourne : relecture de secours toutes les 20 s.

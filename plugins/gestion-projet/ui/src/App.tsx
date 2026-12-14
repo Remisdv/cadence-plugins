@@ -49,6 +49,9 @@ export function App() {
       return <SprintView />;
     case "issues":
       return <IssuesView />;
+    case "mes-issues":
+      // Clé propre : passer de « Issues » à « Mes issues » remet les filtres à zéro.
+      return <IssuesView key="mine" mine />;
     case "issue":
       return <IssueView params={route.params ?? {}} />;
     case "categories":

@@ -4,10 +4,11 @@
  * les PR liées et les actions « Implémenter », « Relire » (seulement avec une PR ouverte liée),
  * « Compléter » et « Ouvrir sur GitHub ».
  * Route : `issue` avec `{ repo, number }` (et `from`, la vue où revenir).
- * Outils : `get_issue` (commentaires compris), `list_pull_requests`, `roadmap`.
+ * Outils : `get_issue` (commentaires compris), `list_pull_requests`, `roadmap` ; assignés choisis
+ * parmi `list_assignees` et enregistrés par `update_issue`.
  */
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cadence, isCadenceError, type RunUpdate } from "@cadence/plugin-sdk";
 import { Badge, Button, Callout, Card, Icon, SectionLabel, Spinner, cn } from "@cadence/ui";
 import {
@@ -23,6 +24,7 @@ import {
   type PullRequestList,
   type RoadmapPlan,
 } from "../domain";
+import { AssigneeMenu, AssigneeNames } from "../AssigneePicker";
 import { CiStatus, Diffstat, Loading, PrStateIcon, ToolError, VersionBadge } from "../components";
 import {
   parseIssueRoute,
@@ -34,6 +36,7 @@ import {
 } from "../issues";
 import { Markdown } from "../MarkdownText";
 import { formatAgo, isOpenPr, plural, prStateMeta } from "../planning";
+import { useAssignees, useMe } from "../useAssignees";
 import { useTool } from "../useTool";
 
 const notifyError = (e: unknown) =>
@@ -93,7 +96,28 @@ function IssueDetailPane({ repo, number }: { repo: string; number: number }) {
     String(tick),
   );
   const plan = useTool<RoadmapPlan>("roadmap", { repo }, String(tick));
-  const issue = data && data.repo === repo && data.number === number ? data : null;
+  const team = useAssignees([repo]);
+  const me = useMe() ?? null;
+  // Assignés enregistrés depuis la dernière lecture (affichés sans attendre la relecture).
+  const [assigned, setAssigned] = useState<string[] | null>(null);
+  useEffect(() => setAssigned(null), [data]);
+  const loaded = data && data.repo === repo && data.number === number ? data : null;
+  const issue = loaded && assigned ? { ...loaded, assignees: assigned } : loaded;
+  const saveAssignees = async (next: string[]) => {
+    const before = issue?.assignees ?? [];
+    setAssigned(next);
+    try {
+      const updated = await cadence.call<{ assignees: string[] }>("update_issue", {
+        repo,
+        number,
+        assignees: next,
+      });
+      setAssigned(updated.assignees);
+    } catch (e) {
+      setAssigned(before);
+      notifyError(e);
+    }
+  };
 
   if (error && !issue) {
     return (
@@ -222,11 +246,24 @@ function IssueDetailPane({ repo, number }: { repo: string; number: number }) {
             )}
           </Property>
           <Property label="Assignés">
-            {issue.assignees.length > 0 ? (
-              <span className="text-body-sm text-tx2">{issue.assignees.join(", ")}</span>
-            ) : (
-              <Empty>personne</Empty>
-            )}
+            <AssigneeMenu
+              people={team.byRepo[repo] ?? []}
+              loading={team.loading}
+              error={team.error}
+              me={me}
+              value={issue.assignees}
+              onChange={(next) => void saveAssignees(next)}
+              onInvite={() => void cadence.navigate("setup-depots")}
+              align="end"
+              title="Ajouter ou retirer des assignés"
+              className="-mx-1.5 flex min-h-[28px] w-full min-w-0 items-center rounded-control px-1.5 text-left text-body-sm text-tx2 hover:bg-p3"
+            >
+              {issue.assignees.length > 0 ? (
+                <AssigneeNames logins={issue.assignees} me={me} />
+              ) : (
+                <Empty>personne — assigner</Empty>
+              )}
+            </AssigneeMenu>
           </Property>
         </dl>
 

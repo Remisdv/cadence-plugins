@@ -6,6 +6,7 @@
  */
 import type { Issue, IssueStatus } from "./domain";
 import { issueStatuses, statusOrder } from "./domain";
+import { personColor } from "./assignees";
 
 export interface Stage {
   id: string;
@@ -185,7 +186,8 @@ export function countByCategory(
 
 /* ---------- Regroupements de la table ---------- */
 
-export type GroupBy = "domain" | "category" | "status" | "milestone" | "priority" | "none";
+export type GroupBy =
+  "domain" | "category" | "status" | "milestone" | "priority" | "assignee" | "none";
 
 export const groupings: { id: GroupBy; label: string }[] = [
   { id: "domain", label: "Domaine" },
@@ -193,6 +195,7 @@ export const groupings: { id: GroupBy; label: string }[] = [
   { id: "status", label: "État" },
   { id: "milestone", label: "Version" },
   { id: "priority", label: "Priorité" },
+  { id: "assignee", label: "Assigné" },
   { id: "none", label: "Aucun" },
 ];
 
@@ -207,6 +210,8 @@ export interface IssueGroup<T> {
   color: string;
   /** Sous-titre (domaine d'une catégorie). */
   hint?: string;
+  /** Login GitHub du groupe « Assigné » (avatar de l'en-tête). */
+  person?: string;
   items: T[];
 }
 
@@ -225,16 +230,20 @@ const priorityColor = ["#a277f0", "#e0655a", "#e0a44c", "#5b8def", "#9aa4b0", "#
 
 /**
  * Groupes de la table, dans l'ordre de la taxonomie (domaine, catégorie), du flux (état), des
- * priorités ou des versions ; « Sans … » en dernier. L'ordre des issues de chaque groupe est
- * celui de `issues` (déjà trié). Groupes vides omis.
+ * priorités, des versions ou des personnes (le compte connecté `me` d'abord, puis par login ; une
+ * issue à plusieurs assignés est dans le groupe de chacun) ; « Sans … » en dernier. L'ordre des
+ * issues de chaque groupe est celui de `issues` (déjà trié). Groupes vides omis.
  */
 export function groupIssues<
-  T extends Pick<Issue, "category" | "status" | "milestone" | "priority">,
+  T extends Pick<Issue, "category" | "status" | "milestone" | "priority"> & {
+    assignees?: readonly string[];
+  },
 >(
   issues: readonly T[],
   by: GroupBy,
   domains: readonly DomainView[],
   compareVersions: (a: string, b: string) => number = (a, b) => a.localeCompare(b),
+  me: string | null = null,
 ): IssueGroup<T>[] {
   const index = indexCategories(domains);
   const bucket = new Map<string, T[]>();
@@ -245,7 +254,7 @@ export function groupIssues<
   };
   const NONE = "∅";
   const build = (
-    order: { key: string; label: string; color: string; hint?: string }[],
+    order: { key: string; label: string; color: string; hint?: string; person?: string }[],
     noneLabel: string,
   ) => {
     const out: IssueGroup<T>[] = [];
@@ -301,6 +310,35 @@ export function groupIssues<
       return build(
         versions.map((v) => ({ key: v, label: v, color: "#d97757" })),
         "Sans version",
+      );
+    }
+    case "assignee": {
+      // Clé : login en minuscules ; libellé : login tel que GitHub l'écrit.
+      const names = new Map<string, string>();
+      for (const i of issues) {
+        const logins = i.assignees ?? [];
+        if (logins.length === 0) push(NONE, i);
+        for (const login of logins) {
+          const key = login.toLowerCase();
+          names.set(key, names.get(key) ?? login);
+          push(key, i);
+        }
+      }
+      const mine = me?.toLowerCase();
+      const people = [...names.keys()].sort((a, b) =>
+        a === mine ? -1 : b === mine ? 1 : a.localeCompare(b),
+      );
+      return build(
+        people.map((key) => {
+          const login = names.get(key)!;
+          return {
+            key,
+            label: key === mine ? `${login} (moi)` : login,
+            color: personColor(login),
+            person: login,
+          };
+        }),
+        "Non assignées",
       );
     }
   }

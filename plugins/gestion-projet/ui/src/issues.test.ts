@@ -272,6 +272,19 @@ describe("nouvelle issue", () => {
     expect(createIssueArgs({ ...form, points: 4 })).toMatchObject({ ok: false });
     expect(createIssueArgs({ ...form, priority: 6 })).toMatchObject({ ok: false });
   });
+
+  it("ajoute les assignés choisis, 10 au plus", () => {
+    expect(createIssueArgs({ ...form, assignees: [] })).toEqual({
+      ok: true,
+      args: { repo: "me/app", title: "Dire bonjour", type: "feat" },
+    });
+    expect(createIssueArgs({ ...form, assignees: ["camille-dev", "RemiSDV"] })).toMatchObject({
+      ok: true,
+      args: { assignees: ["camille-dev", "RemiSDV"] },
+    });
+    const eleven = Array.from({ length: 11 }, (_, i) => `dev-${i}`);
+    expect(createIssueArgs({ ...form, assignees: eleven })).toMatchObject({ ok: false });
+  });
 });
 
 describe("créer des issues depuis un document", () => {

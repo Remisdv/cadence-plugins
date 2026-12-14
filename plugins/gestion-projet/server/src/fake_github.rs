@@ -26,6 +26,9 @@ pub struct Repo {
     pub comments: Vec<Value>,
     /// Compte connecté : GitHub refuse qu'il approuve (ou bloque) ses propres PR.
     pub login: String,
+    /// Utilisateurs assignables (`GET /assignees`) : `{ login, avatar_url }`. Un login absent est
+    /// écarté des `assignees` d'une issue créée ou modifiée.
+    pub assignees: Vec<Value>,
     /// Requêtes reçues : « MÉTHODE /chemin ».
     pub requests: Vec<String>,
     /// Nombre de workflows GitHub Actions (`GET /actions/workflows`) ; aucun check n'est jamais
@@ -71,6 +74,10 @@ impl Repo {
             reviews: Vec::new(),
             comments: Vec::new(),
             login: "cadence-bot".into(),
+            assignees: ["cadence-bot", "camille-dev", "RemiSDV"]
+                .iter()
+                .map(|l| json!({ "login": l, "avatar_url": format!("https://avatars.example/{l}") }))
+                .collect(),
             requests: Vec::new(),
             workflows: 0,
             listing_lag: false,
@@ -258,6 +265,22 @@ impl Repo {
         }));
     }
 
+    /// `assignees` d'une écriture d'issue → forme de l'API, logins non assignables écartés.
+    fn assignee_users(&self, logins: &Value) -> Option<Value> {
+        let logins = logins.as_array()?;
+        Some(Value::Array(
+            logins
+                .iter()
+                .filter_map(|l| {
+                    self.assignees
+                        .iter()
+                        .find(|a| a["login"].as_str().is_some_and(|x| Some(x) == l.as_str()))
+                        .cloned()
+                })
+                .collect(),
+        ))
+    }
+
     fn pull_mut(&mut self, n: &str) -> Option<&mut Value> {
         self.pulls.iter_mut().find(|p| number_is(&p["number"], n))
     }
@@ -292,6 +315,7 @@ impl Repo {
                 }),
             ),
             ("GET", ["issues"]) => (200, Value::Array(self.list_issues(&q))),
+            ("GET", ["assignees"]) => (200, Value::Array(self.assignees.clone())),
             ("POST", ["issues"]) => {
                 let number = self
                     .issues
@@ -306,9 +330,10 @@ impl Repo {
                     .flatten()
                     .map(|l| json!({ "name": l }))
                     .collect();
+                let assignees = self.assignee_users(&body["assignees"]).unwrap_or(json!([]));
                 let issue = json!({
                     "number": number, "title": body["title"], "body": body["body"], "state": "open",
-                    "labels": labels, "milestone": null,
+                    "labels": labels, "milestone": null, "assignees": assignees,
                     "html_url": format!("https://github.com/{}/issues/{number}", self.name),
                 });
                 self.issues.push(issue.clone());
@@ -338,6 +363,7 @@ impl Repo {
                     let (number, before) = (i["number"].as_u64().unwrap_or(0), i["milestone"].clone());
                     self.lagging.entry(number).or_insert(before);
                 }
+                let assignees = self.assignee_users(&body["assignees"]);
                 self.writes += 1;
                 let stamp = format!("2026-10-20T10:{:02}:{:02}Z", self.writes / 60, self.writes % 60);
                 let Some(issue) = self.issue_mut(n) else {
@@ -354,6 +380,9 @@ impl Repo {
                 }
                 if let Some(labels) = body["labels"].as_array() {
                     issue["labels"] = labels.iter().map(|l| json!({ "name": l })).collect();
+                }
+                if let Some(assignees) = assignees {
+                    issue["assignees"] = assignees;
                 }
                 (200, issue.clone())
             }
@@ -644,7 +673,8 @@ impl Repo {
         self.issues.iter_mut().find(|i| number_is(&i["number"], n))
     }
 
-    /// `GET /issues` : filtres `state`, `labels` (tous requis) et `milestone` (numéro, `none`, `*`).
+    /// `GET /issues` : filtres `state`, `labels` (tous requis), `milestone` (numéro, `none`, `*`)
+    /// et `assignee` (login, `none`, `*`).
     fn list_issues(&self, q: &HashMap<String, String>) -> Vec<Value> {
         let state = q.get("state").map(String::as_str).unwrap_or("open");
         let labels: Vec<&str> = q
@@ -674,6 +704,20 @@ impl Repo {
                 Some("none") => i["milestone"].is_null(),
                 Some("*") => !i["milestone"].is_null(),
                 Some(n) => number_is(&i["milestone"]["number"], n),
+            })
+            .filter(|i| {
+                let logins: Vec<&str> = i["assignees"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|a| a["login"].as_str())
+                    .collect();
+                match q.get("assignee").map(String::as_str) {
+                    None => true,
+                    Some("none") => logins.is_empty(),
+                    Some("*") => !logins.is_empty(),
+                    Some(login) => logins.iter().any(|l| l.eq_ignore_ascii_case(login)),
+                }
             })
             .collect()
     }

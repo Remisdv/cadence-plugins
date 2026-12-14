@@ -3,6 +3,7 @@
  * points, priorité, version (milestone ouvert) et jalon de la roadmap. Création par l'outil
  * `create_issue`, puis rangement dans le jalon par `jalon_issues`. La catégorie (domaine ›
  * catégorie) vient de la taxonomie du dépôt ; « + » dans un groupe de la vue Issues la préremplit.
+ * Assignés : membres assignables du dépôt (`list_assignees`), avec recherche.
  */
 import { useId, useState } from "react";
 import { cadence, isCadenceError } from "@cadence/plugin-sdk";
@@ -19,10 +20,12 @@ import {
   Spinner,
   Textarea,
 } from "@cadence/ui";
+import { AssigneeList, AssigneeNames } from "../AssigneePicker";
 import { pickable, type DomainView } from "../categories";
 import type { Issue, IssueType, RoadmapPlan, VersionList } from "../domain";
 import { createIssueArgs, issueTypes, storyPoints, type IssueForm } from "../issues";
 import { compareVersions } from "../planning";
+import { useAssignees, useMe } from "../useAssignees";
 import { useTool } from "../useTool";
 
 const priorities = [
@@ -39,6 +42,7 @@ export function IssueCreateDialog({
   initialRepo,
   domains,
   initialCategory,
+  initialAssignees = [],
   onClose,
   onCreated,
 }: {
@@ -48,6 +52,8 @@ export function IssueCreateDialog({
   /** Taxonomie des catégories ; `null` tant qu'elle n'est pas lue. */
   domains: DomainView[] | null;
   initialCategory?: string | null;
+  /** Assignés préremplis (groupe d'une personne, filtre « Assigné à », « Mes issues »). */
+  initialAssignees?: string[];
   onClose: () => void;
   onCreated: (issue: Issue) => void;
 }) {
@@ -61,6 +67,7 @@ export function IssueCreateDialog({
     version: useId(),
     jalon: useId(),
     category: useId(),
+    assignees: useId(),
   };
   const [form, setForm] = useState<IssueForm>({
     repo: initialRepo ?? (repos.length === 1 ? repos[0]! : ""),
@@ -71,7 +78,9 @@ export function IssueCreateDialog({
     priority: null,
     milestone: "",
     category: initialCategory ?? "",
+    assignees: initialAssignees,
   });
+  const [picking, setPicking] = useState(false);
   const [jalon, setJalon] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,6 +92,9 @@ export function IssueCreateDialog({
     .filter((v) => v.state === "open")
     .sort((a, b) => compareVersions(a.title, b.title));
   const jalons = plan.data?.repo === form.repo ? plan.data.jalons : [];
+  const team = useAssignees(form.repo ? [form.repo] : [], !!form.repo);
+  const me = useMe() ?? null;
+  const assignees = form.assignees ?? [];
 
   const submit = async () => {
     const checked = createIssueArgs(form);
@@ -129,7 +141,8 @@ export function IssueCreateDialog({
                 id={ids.repo}
                 value={form.repo}
                 onChange={(e) => {
-                  set({ repo: e.target.value, milestone: "" });
+                  // Membres, versions et jalons dépendent du dépôt.
+                  set({ repo: e.target.value, milestone: "", assignees: [] });
                   setJalon("");
                 }}
               >
@@ -279,6 +292,45 @@ export function IssueCreateDialog({
               </Select>
             </Field>
           </div>
+          <Field
+            label="Assignés"
+            htmlFor={ids.assignees}
+            aside="membres du dépôt pouvant être assignés sur GitHub"
+          >
+            <div className="flex flex-col gap-2">
+              <div className="flex min-h-[28px] flex-wrap items-center gap-2 text-body-sm text-tx2">
+                {assignees.length > 0 ? (
+                  <AssigneeNames logins={assignees} me={me} />
+                ) : (
+                  <span className="text-tx3">personne</span>
+                )}
+                <Button
+                  id={ids.assignees}
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  icon={picking ? "check" : "user"}
+                  disabled={!form.repo}
+                  aria-expanded={picking}
+                  onClick={() => setPicking((p) => !p)}
+                >
+                  {picking ? "Terminé" : assignees.length ? "Modifier" : "Assigner"}
+                </Button>
+              </div>
+              {picking && form.repo && (
+                <AssigneeList
+                  className="rounded-field border border-line2 bg-p2"
+                  people={team.byRepo[form.repo] ?? []}
+                  value={assignees}
+                  onChange={(next) => set({ assignees: next })}
+                  me={me}
+                  loading={team.loading}
+                  error={team.error}
+                  autoFocus
+                />
+              )}
+            </div>
+          </Field>
           {error && <Callout tone="danger">{error}</Callout>}
         </DialogBody>
         <DialogFooter>

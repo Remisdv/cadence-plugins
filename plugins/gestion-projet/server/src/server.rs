@@ -6,7 +6,7 @@
 //!
 //! - Compte (réservés à l'UI) : `get_account`, `list_account_repos`.
 //! - Issues : `get_repository`, `list_issues`, `get_issue`, `create_issue`, `update_issue`,
-//!   `add_comment`.
+//!   `add_comment`, `list_assignees` (utilisateurs assignables, avec avatar).
 //! - Versions : `list_milestones`, `create_milestone`, `update_milestone` (clôture comprise),
 //!   `sprint_summary` (réservé à l'UI : sprint en cours ou version donnée, burndown, retard).
 //! - Pull requests : `list_pull_requests` (sans `repo` : tous les dépôts suivis),
@@ -308,6 +308,17 @@ pub struct ListAccountReposParams {
 
 /// Pages de 100 dépôts lues au plus par `list_account_repos`.
 const ACCOUNT_REPO_PAGES: u32 = 5;
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListAssigneesParams {
+    /// Dépôt `owner/name` parmi les dépôts suivis.
+    pub repo: String,
+    /// Filtre sur le login (sans casse), ex. « cam ».
+    pub query: Option<String>,
+}
+
+/// Pages de 100 utilisateurs assignables lues au plus par `list_assignees`.
+const ASSIGNEE_PAGES: u32 = 3;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CreateRepoParams {
@@ -2339,6 +2350,46 @@ impl GestionProjet {
     }
 
     #[tool(
+        description = "Utilisateurs GitHub qu'on peut assigner aux issues d'un dépôt suivi (login, avatar) : membres du dépôt et de son organisation ayant accès en écriture ou en tri. Seuls ces logins peuvent figurer dans `assignees` (create_issue, update_issue).",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_assignees(&self, Parameters(p): Parameters<ListAssigneesParams>) -> ToolResult {
+        respond(
+            async {
+                let repo = self.repo(&p.repo)?;
+                let mut raw = Vec::new();
+                let mut truncated = false;
+                for page in 1..=ASSIGNEE_PAGES {
+                    let res = self
+                        .gh
+                        .get_page(
+                            &format!("/repos/{repo}/assignees"),
+                            &[("per_page", "100".into()), ("page", page.to_string())],
+                        )
+                        .await?;
+                    raw.extend(res.body.as_array().cloned().unwrap_or_default());
+                    if !res.has_next {
+                        break;
+                    }
+                    truncated = page == ASSIGNEE_PAGES;
+                }
+                let query = p.query.unwrap_or_default().trim().to_lowercase();
+                let mut assignees: Vec<Value> = raw
+                    .iter()
+                    .filter_map(|u| {
+                        let login = u["login"].as_str()?;
+                        (query.is_empty() || login.to_lowercase().contains(&query))
+                            .then(|| json!({ "login": login, "avatar_url": u["avatar_url"] }))
+                    })
+                    .collect();
+                assignees.sort_by_key(|u| u["login"].as_str().unwrap_or("").to_lowercase());
+                Ok(json!({ "repo": repo, "assignees": assignees, "truncated": truncated }))
+            }
+            .await,
+        )
+    }
+
+    #[tool(
         description = "Invite un utilisateur GitHub (login) comme collaborateur d'un dépôt suivi ; GitHub lui envoie l'invitation. Sert à l'écran « Dépôt ».",
         meta = ui_only(),
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true)
@@ -3729,6 +3780,110 @@ mod tests {
         assert!(text(&r).contains("Nom de dépôt invalide"), "{}", text(&r));
     }
 
+    /// Assignés : membres assignables (avec avatar, filtrés, triés), assignation par
+    /// `update_issue` et filtre `assignee` de `list_issues` (login, « none »).
+    #[tokio::test]
+    async fn lists_assignees_and_assigns_issues() {
+        const REPO: &str = "me/app";
+        let issues = vec![
+            json!({ "number": 1, "title": "Une", "state": "open", "labels": [], "milestone": null, "assignees": [] }),
+            json!({ "number": 2, "title": "Deux", "state": "open", "labels": [], "milestone": null, "assignees": [] }),
+        ];
+        let (url, fake) = crate::fake_github::start(crate::fake_github::Repo::new(REPO, issues)).await;
+        let s = GestionProjet::new(&Env {
+            token: Some("test".into()),
+            repos: vec![REPO.into()],
+            settings: Settings::default(),
+            api_url: url,
+        })
+        .unwrap();
+
+        let all = data(
+            &s.list_assignees(Parameters(ListAssigneesParams {
+                repo: "ME/App".into(),
+                query: None,
+            }))
+            .await
+            .unwrap(),
+        );
+        assert_eq!(all["repo"], REPO);
+        assert_eq!(all["truncated"], false);
+        let logins: Vec<&str> = all["assignees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|u| u["login"].as_str())
+            .collect();
+        assert_eq!(logins, ["cadence-bot", "camille-dev", "RemiSDV"]);
+        assert_eq!(
+            all["assignees"][1]["avatar_url"],
+            "https://avatars.example/camille-dev"
+        );
+        let found = data(
+            &s.list_assignees(Parameters(ListAssigneesParams {
+                repo: REPO.into(),
+                query: Some(" CAM ".into()),
+            }))
+            .await
+            .unwrap(),
+        );
+        assert_eq!(
+            found["assignees"],
+            json!([{ "login": "camille-dev", "avatar_url": "https://avatars.example/camille-dev" }])
+        );
+        let r = s
+            .list_assignees(Parameters(ListAssigneesParams {
+                repo: "me/other".into(),
+                query: None,
+            }))
+            .await
+            .unwrap();
+        assert!(text(&r).contains("non suivi"), "{}", text(&r));
+
+        let update = |number: u32, assignees: Value| {
+            serde_json::from_value::<UpdateIssueParams>(
+                json!({ "repo": REPO, "number": number, "assignees": assignees }),
+            )
+            .unwrap()
+        };
+        let updated = data(
+            &s.update_issue(Parameters(update(1, json!(["camille-dev", "RemiSDV"]))))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(updated["assignees"], json!(["camille-dev", "RemiSDV"]));
+        assert!(
+            fake.lock()
+                .unwrap()
+                .requests
+                .contains(&"GET /repos/me/app/assignees".to_string())
+        );
+
+        let listed = |assignee: &str| {
+            let p = ListIssuesParams {
+                repo: Some(REPO.into()),
+                assignee: Some(assignee.into()),
+                ..Default::default()
+            };
+            let s = &s;
+            async move {
+                data(&s.list_issues(Parameters(p)).await.unwrap())["issues"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|i| i["number"].as_u64())
+                    .collect::<Vec<_>>()
+            }
+        };
+        assert_eq!(listed("camille-dev").await, [1]);
+        assert_eq!(listed("none").await, [2]);
+
+        // Retirer tout le monde : liste vide envoyée telle quelle.
+        let updated = data(&s.update_issue(Parameters(update(1, json!([])))).await.unwrap());
+        assert_eq!(updated["assignees"], json!([]));
+        assert_eq!(listed("none").await, [1, 2]);
+    }
+
     #[test]
     fn declares_every_tool() {
         let names: Vec<String> = server(&[])
@@ -3744,6 +3899,7 @@ mod tests {
             "list_collaborators",
             "invite_collaborator",
             "remove_collaborator",
+            "list_assignees",
             "get_repository",
             "list_issues",
             "get_issue",
@@ -3841,6 +3997,7 @@ mod tests {
         // Ouverts à l'IA : on peut tout demander depuis le chat.
         for name in [
             "list_issues",
+            "list_assignees",
             "sprint_summary",
             "project_set_duration",
             "design_add",
@@ -3905,6 +4062,7 @@ mod tests {
         // Les lectures de la recette (cartes d'accord à tort en « Demander »).
         for name in [
             "get_repository",
+            "list_assignees",
             "sprint_summary",
             "get_issue",
             "list_pull_requests",

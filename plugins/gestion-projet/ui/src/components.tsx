@@ -28,6 +28,7 @@ import {
   type PrState,
   type PullRequest,
 } from "./domain";
+import { AvatarStack } from "./AssigneePicker";
 import { issueRoute } from "./issues";
 import {
   ciLabel,
@@ -490,9 +491,9 @@ export function IssueCard({ issue, showRepo }: { issue: Issue; showRepo?: boolea
             </span>
           )}
           {issue.assignees.length > 0 && (
-            <span className="inline-flex items-center gap-1">
-              <Icon name="user" size={12} />
-              {issue.assignees.join(", ")}
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <AvatarStack logins={issue.assignees} size={16} />
+              <span className="truncate">{issue.assignees.join(", ")}</span>
             </span>
           )}
           {estimateLabel(issue) && <span className="mono">{estimateLabel(issue)}</span>}
