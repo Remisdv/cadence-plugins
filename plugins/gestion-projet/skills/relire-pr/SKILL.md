@@ -32,7 +32,7 @@ fusionnes rien.
 | `gestion-projet__get_pull_request_diff` | patchs par fichier (un fichier avec `file`) |
 | `gestion-projet__get_issue` | issue liée : critères d'acceptation |
 | `gestion-projet__architecture_get` | arborescence cible des services (dossiers et rôles), règles, conventions |
-| `gestion-projet__list_designs` | design d'un écran concerné |
+| `gestion-projet__list_artefacts`, `gestion-projet__get_artefact` | artefacts du service touché : design d'un écran, étude ou doc de référence |
 | `cadence__repo_checkout` | worktree (`{ "repo", "task": "revue-<numéro>" }`) pour lancer build et tests |
 | `gestion-projet__review_pull_request` | publier la revue (`APPROVE`, `REQUEST_CHANGES`, `COMMENT`, `comments` sur des lignes) |
 | `gestion-projet__mark_pull_request_ready` | sortir une PR approuvée du brouillon (avant fusion) |
@@ -42,7 +42,7 @@ fusionnes rien.
 ## Démarche, PR par PR
 
 1. **Comprendre** : l'issue liée (« Ferme #n ») et ses critères d'acceptation, la description de
-   la PR, l'architecture du service touché, le design s'il y en a un.
+   la PR, l'architecture du service touché, ses artefacts (design, étude) s'il y en a.
 2. **Lire le diff** en entier (`get_pull_request_diff`, fichier par fichier si c'est long) et,
    pour le contexte, le code autour dans le worktree :
    ```sh

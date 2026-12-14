@@ -58,7 +58,7 @@ Les vues suivent le sélecteur de Cadence (`cadence.repos.selection()` / `onChan
 | Planning (`planning`)           | Planification  | Gantt libre (étude, conception, développement, recette…) : phases, personnes, dépendances, avancement, jalons-dates ; glisser une barre ou ses bords, « Planifier avec l'IA » |
 | Versions (`versions`)           | Planification  | liste des versions ouvertes et livrées ; détail : KPI, portée, notes de version, PR, release, burndown, conditions de clôture, « Clôturer la version » (`update_milestone`) et « Préparer la release » |
 | Architecture (`architecture`)   | Conception     | canvas (React Flow) : cartes de services avec logo de techno et technos secondaires, zones, notes, liens libres ; palette de technos ; en entrant dans une carte, arborescence cible du service comparée au dépôt (`architecture_files`), règles, conventions ; modèles prêts ; enregistrement par PR ; « Adapter le code » |
-| Designs (`designs`)             | Conception     | designs de Claude Design : ajout par lien claude.ai (import par l'IA), visionneuse des pages, « Créer des issues depuis ce design » |
+| Artefacts (`designs`)           | Conception     | études, docs et designs HTML de Claude rangés sur la branche `artefacts` : galerie par service de l'architecture, filtres (catégorie, service, recherche), ajout par fichier, ZIP, dossier, HTML collé ou lien claude.ai (import par l'IA), visionneuse en page ou sur plan de travail, « Créer des issues depuis cet artefact », migration des anciens designs |
 | Pull requests (`pull-requests`) | Code           | PR ouvertes / fermées, CI, revues, version (milestone ou branche cible `release/<version>`), +/−, issue liée (« Closes » ou branche `<type>/<n>-…`) ; détail (description, checks, revues, fichiers) et « Prête pour la revue » (`mark_pull_request_ready`)                                                     |
 | Dépôts suivis (`setup-depots`, cachée) | —       | dépôts suivis, dépôts du compte à suivre                                                                                                                                                               |
 
@@ -78,7 +78,7 @@ pnpm --dir plugins/gestion-projet/ui dev   # hors de Cadence, avec des données 
 
 Le contexte d'une action porte toujours le dépôt concerné (`repo`, celui de l'issue ou de la
 version) et `type`, égal au type de contexte que l'action déclare (`issue`, `version`, `jalon`,
-`design`, `review`, `document`, `sprint`, `pulls`, `architecture`, `planning`, `demande-design`) :
+`artefact`, `review`, `document`, `sprint`, `pulls`, `architecture`, `planning`, `demande-design`) :
 Cadence refuse sinon de la lancer. **Toutes les actions déclarent un type** : Cadence ne met dans la
 barre du plugin que les actions sans contexte, qui partiraient d'un clic sans dépôt ni choix (un
 tour d'IA lancé par erreur). Chacune part donc de sa vue, après une boîte de choix quand il faut
@@ -86,17 +86,17 @@ choisir quelque chose (PR à relire, demande de design, document).
 
 | Action              | Skill               | Mode | Contexte                                   | Ex-agent    |
 | ------------------- | ------------------- | ---- | ------------------------------------------ | ----------- |
-| Créer des issues depuis un document | `extraire-issues` | chat | `{ "type": "document", "repo", "document": { "text"?, "files"? } }` ou `{ …, "design": "accueil" }` (jamais sans document : absente de la barre du plugin) | — |
+| Créer des issues depuis un document | `extraire-issues` | chat | `{ "type": "document", "repo", "document": { "text"?, "files"? } }` ou `{ …, "artefact": "etude-files" }` (jamais sans document : absente de la barre du plugin) | — |
 | Compléter l'issue   | `completer-issue`   | chat | `{ "type": "issue", "repo", "issue": 42 }` | CTO         |
 | Découper l'issue    | `decouper-issue`    | chat | `{ "type": "issue", "repo", "issue": 42 }` | —           |
 | Implémenter         | `implementer-issue` | fond | `{ "type": "issue", "repo", "issue": 42 }` | développeur |
 | Proposer des issues | `proposer-issues`   | chat | `{ "type": "jalon", "repo", "jalon": "mvp" }` | CEO      |
-| Importer un design  | `importer-design`   | chat | `{ "type": "design", "repo", "design", "url", "name" }` | — |
+| Importer un artefact | `importer-artefact` | chat | `{ "type": "artefact", "repo", "artefact", "url", "name" }` (artefact au lien claude.ai) | — |
 | Planifier avec l'IA | `planifier`         | chat | `{ "type": "planning", "repo": "me/app" }` (page Planning) | — |
 | Développer le sprint | `developper-sprint` | chat | `{ "type": "sprint", "repo": "me/app", "group" }` (ou `issues` ; écran Sprint) | développeur |
 | Relire les PR       | `relire-pr`         | chat | `{ "type": "pulls", "repo", "pulls": [51, 52] }` (PR cochées dans la boîte, aucune d'office, ou PR du détail) | relecteur |
 | Relire et valider   | `relire-valider`    | chat | `{ "type": "review", "repo", "items": [{ "issue": 42, "pr": 51 }], "group" }` | relecteur |
-| Créer un design     | `creer-design`      | chat | `{ "type": "demande-design", "repo", "request", "design"? }` (boîte de demande ; `design` pour modifier) | — |
+| Créer un design     | `creer-design`      | chat | `{ "type": "demande-design", "repo", "request", "design"?, "service"? }` (boîte de demande ; `design` : artefact à modifier, `service` : service de l'architecture) | — |
 | Adapter le code à l'architecture | `adapter-architecture` | chat | `{ "type": "architecture", "repo", "service"? }` (page Architecture) | — |
 | Préparer la release | `preparer-release`  | fond | `{ "type": "version", "repo", "version" }` | déploiement |
 
@@ -290,17 +290,44 @@ supprime les jalons, et on y range les issues ; le skill « Créer des issues de
 range les issues qu'il crée dans un jalon (existant ou nouveau), « Proposer des issues » complète
 un jalon. Outils : `roadmap`, `jalon_save`, `jalon_delete`, `jalon_issues`.
 
-## Designs (Claude Design)
+## Artefacts (études, docs, designs)
 
-« Ajouter un design » prend le lien claude.ai d'un design et ouvre une conversation avec le skill
-« Importer un design » : l'IA récupère les fichiers avec l'outil Artifact de Claude Code (ou, sans
-accès à claude.ai, depuis l'export que l'utilisateur joint au chat), les commite sous
-`design/<id>/` sur une branche `design/<id>` (partant de la release en cours ou de la branche par
-défaut) et ouvre la pull request. Le registre des designs (nom, lien, état, branche, dossier) vit
-dans l'issue d'état. La page Designs affiche chaque page HTML dans une iframe isolée (`sandbox`),
-images et styles relatifs incorporés par le serveur. L'IA les voit avec `list_designs` et
-`get_design` : on peut les citer dans le chat, « Créer des issues depuis ce design » en tire les
-issues, et « Implémenter » s'y réfère pour les écrans.
+Les **artefacts** sont les pages HTML produites par Claude — études (`etude`), documentations
+(`doc`), designs (`design`, écrans de Claude Design) — avec leurs images et styles. Ils vivent dans
+le dépôt sur une **branche permanente `artefacts`**, créée depuis la branche par défaut au premier
+ajout et jamais fusionnée (la branche principale reste propre) : un dossier `artefacts/<id>/` par
+artefact et sa fiche `artefact.json` (nom, catégorie, `service` de l'architecture ou rien pour
+tout le projet, description, lien d'origine `source`, page d'entrée). Le dépôt est le registre :
+chaque ajout, modification ou suppression est un commit sur cette branche (API Git de GitHub, comme
+les documents), sans pull request.
+
+La page **Artefacts** (identifiant de vue historique `designs`) range les artefacts par service,
+dans l'ordre de l'architecture (N designs pour N services), avec des filtres par catégorie, par
+service et une recherche. « Ajouter un artefact » propose trois sources : **fichiers** (page HTML
+et ses fichiers, ZIP décompressé — un dossier racine unique est retiré —, dossier entier ;
+glisser-déposer en base64 jusqu'à 25 Mo ou sélecteur de Cadence, lu par le serveur), **HTML collé**
+(`index.html`) ou **lien claude.ai** : l'artefact est enregistré « à importer » et le skill
+« Importer un artefact » récupère ses fichiers avec l'outil Artifact de Claude Code (ou l'export
+joint au chat) puis les range avec `artefact_save` (`files[].path` : fichier, ZIP ou dossier
+local). La visionneuse affiche chaque page dans une iframe isolée (`sandbox`), images, styles,
+scripts et polices relatifs incorporés en `data:` par le serveur (feuilles de style comprises) :
+rien ne passe par le réseau. Deux modes : **page** (études, docs : pleine largeur, défilement) et
+**plan de travail** (designs : taille réelle, zoom). « Modifier » change la fiche, « Remplacer les
+fichiers » réimporte (`replace: true`), « Créer des issues depuis cet artefact » lance
+`extraire-issues` avec `{ artefact }`.
+
+L'IA les lit avec `list_artefacts` (filtres `kind`, `service`) et `get_artefact` (texte lisible de
+la page par défaut — titres, listes, tableaux, sans scripts ni styles —, ou `format: "html"`, par
+morceaux de 20 000 caractères avec `next_offset`) : « Implémenter », « Relire les PR »,
+« Développer le sprint » et « Créer des issues » s'y réfèrent, filtrés sur le service touché.
+`artefact_save` est ouvert à l'IA (ranger depuis le chat un artefact qu'elle vient de produire, à
+la demande) ; `artefact_delete` et `artefact_migrate_design` sont réservés à l'écran.
+
+**Anciens designs.** Le registre des designs de Claude Design (issue d'état, fichiers sous
+`design/<id>/` sur une branche `design/<id>`) n'est plus alimenté. La page Artefacts les liste en
+tête (« Migrer », « Tout migrer ») : `artefact_migrate_design` copie leurs fichiers (blobs
+existants, sans les retransférer) dans `artefacts/<id>/` avec la catégorie `design`, puis les
+retire du registre. `list_designs` et `get_design` restent pour les lire avant migration.
 
 ## Architecture
 
@@ -336,10 +363,11 @@ puis après accord refactore dans une PR ou crée des issues. Outils : `architec
 
 Tout se demande aussi dans le chat de Cadence, sans ouvrir les écrans : les skills du plugin sont
 dans le menu Skills (`/cadence:gestion-projet-…`) et ses outils sont visibles de l'IA (sauf
-`get_account`, `list_account_repos` et `design_delete`, réservés à l'écran). Exemples :
+`get_account`, `list_account_repos`, `design_delete`, `artefact_delete` et
+`artefact_migrate_design`, réservés à l'écran). Exemples :
 « ajoute une fonctionnalité d'export PDF » (issues), « développe le sprint », « relis les PR et
 fusionne ce qui est bon », « décale la recette d'une semaine dans le planning », « passe les sprints
-à trois semaines » (`project_set_duration`), « fais-moi le design de l'écran d'accueil »,
+à trois semaines » (`project_set_duration`), « fais-moi le design de l'écran d'accueil », « range cette étude dans les artefacts du service API »,
 « ajoute un worker à l'architecture puis adapte le code ». Les outils qui écrivent (sprints,
 planning, architecture, fusion) ne servent qu'à la demande explicite de l'utilisateur.
 

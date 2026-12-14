@@ -28,6 +28,7 @@ import archiTemplates from "../../server/src/templates.json";
 import defaultCategories from "../../server/src/categories.json";
 import type { CategoryConfig, CategoryList, Domain, DomainView } from "./categories";
 import { docsTools } from "./dev-docs";
+import { artefactTools } from "./dev-artefacts";
 
 const params = new URLSearchParams(location.search);
 
@@ -1584,5 +1585,6 @@ export const devHost: MockHostOptions = {
     },
     ...planningTools,
     ...docsTools,
+    ...artefactTools(designs, designPage),
   },
 };

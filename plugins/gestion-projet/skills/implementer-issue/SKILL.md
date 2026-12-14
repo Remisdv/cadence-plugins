@@ -32,7 +32,7 @@ contexte.
 | `cadence__repo_checkout` | worktree de la tâche : `{ "repo", "task": "issue-<numéro>" }` → `path` |
 | `gestion-projet__get_repository` | branche par défaut (`default_branch`), sprints automatiques (`sprints.release_branch`, `sprints.current_version`) |
 | `gestion-projet__get_issue` | description, critères d'acceptation, type (`type/*`), commentaires |
-| `gestion-projet__list_designs` | designs du projet (Claude Design) : référence visuelle des écrans |
+| `gestion-projet__list_artefacts`, `gestion-projet__get_artefact` | artefacts du projet (études, docs, designs), par service : référence des écrans et des choix techniques |
 | `gestion-projet__architecture_get` | architecture à suivre : services, arborescence cible (dossiers et rôles), règles, conventions |
 | `gestion-projet__update_issue` | passer l'issue en `status: "doing"` puis `"review"` |
 | `gestion-projet__create_pull_request` | ouvrir la PR en brouillon (`draft: true`) |
@@ -76,11 +76,15 @@ deviner. Ne modifie pas ces documents.
    quelque chose que l'architecture ne prévoit pas, suis l'esprit le plus proche et signale-le
    dans la PR (« Points à relire »).
 
-   **Design.** Si l'issue cite un design (`design/<id>/…`) ou si un design du projet
-   (`list_designs`) montre l'écran concerné, ouvre ses pages dans le worktree (sous son `path`) et
-   reproduis-en la structure, les textes et les valeurs (tailles, couleurs, espacements) en
+   **Artefacts.** Si l'issue cite un artefact (`artefacts/<id>/…`), ou si un artefact du projet
+   (`list_artefacts`, filtré sur le `service` touché) concerne le travail — un design qui montre
+   l'écran, une étude qui tranche un choix technique, une doc de référence —, lis-le avec
+   `get_artefact` (`format: "html"` pour un design ; texte sinon). Les artefacts vivent sur la
+   branche `artefacts`, pas dans ton worktree : n'en copie rien dans le code. D'un design,
+   reproduis la structure, les textes et les valeurs (tailles, couleurs, espacements) en
    respectant les conventions du code existant (composants et tokens du projet plutôt que des
-   valeurs en dur quand le projet en a).
+   valeurs en dur quand le projet en a). Une issue qui cite encore `design/<id>/…` (ancien design)
+   se lit avec `get_design`.
 
    **Base de travail.** Avec les sprints automatiques, chaque sprint est une version qui a sa
    branche `release/<version>` : les branches d'issue en partent et y sont fusionnées, puis Cadence

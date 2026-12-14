@@ -3,8 +3,8 @@ import { cadence, isCadenceError, type Route } from "@cadence/plugin-sdk";
 import { Callout, Spinner } from "@cadence/ui";
 import { isViewId } from "./domain";
 import { ArchitectureView } from "./views/ArchitectureView";
+import { ArtefactsView } from "./views/ArtefactsView";
 import { CategoriesView } from "./views/CategoriesView";
-import { DesignsView } from "./views/DesignsView";
 import { DocumentsView } from "./views/DocumentsView";
 import { IssuesView } from "./views/IssuesView";
 import { IssueView } from "./views/IssueView";
@@ -67,7 +67,8 @@ export function App() {
     case "architecture":
       return <ArchitectureView />;
     case "designs":
-      return <DesignsView />;
+      // Vue « Artefacts » (identifiant historique gardé pour les routes enregistrées).
+      return <ArtefactsView />;
     case "pull-requests":
       return <PullRequestsView />;
     case "setup-depots":

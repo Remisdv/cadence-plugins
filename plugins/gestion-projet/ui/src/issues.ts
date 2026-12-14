@@ -304,11 +304,17 @@ export interface DocumentSource {
 export function documentContext(
   repo: string,
   source: DocumentSource,
-  extra: { design?: string } = {},
-): { type: "document"; repo: string; document: DocumentSource; design?: string } | null {
+  extra: { design?: string; artefact?: string } = {},
+): {
+  type: "document";
+  repo: string;
+  document: DocumentSource;
+  design?: string;
+  artefact?: string;
+} | null {
   const text = source.text?.trim() ?? "";
   const files = (source.files ?? []).filter((f) => f.trim() !== "");
-  if (!text && files.length === 0 && !extra.design) return null;
+  if (!text && files.length === 0 && !extra.design && !extra.artefact) return null;
   const document: DocumentSource = {};
   if (text) document.text = text;
   if (files.length) document.files = files;
@@ -317,6 +323,7 @@ export function documentContext(
     repo,
     document,
     ...(extra.design ? { design: extra.design } : {}),
+    ...(extra.artefact ? { artefact: extra.artefact } : {}),
   };
 }
 

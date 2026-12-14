@@ -23,8 +23,11 @@
 //!   L'issue d'état `cadence/sprints` est masquée de `list_issues`.
 //! - Roadmap : `roadmap` (jalons, sprints passés et prévus, dates estimées avec fourchette),
 //!   `jalon_save`, `jalon_delete`, `jalon_issues` (jalons rangés dans l'issue d'état).
-//! - Designs (Claude Design) : `list_designs`, `get_design`, `design_add`, `design_update`,
-//!   `design_delete` ; fichiers dans le dépôt sous `design/<id>`, registre dans l'issue d'état.
+//! - Artefacts (pages HTML de Claude : études, docs, designs) : `list_artefacts`, `get_artefact`,
+//!   `artefact_save`, `artefact_delete` et `artefact_migrate_design` (réservés à l'UI) ; branche
+//!   `artefacts`, dossiers `artefacts/<id>/` (voir `artefacts_tools`).
+//! - Anciens designs (Claude Design) : `list_designs`, `get_design`, `design_add`, `design_update`,
+//!   `design_delete` ; fichiers sous `design/<id>`, registre dans l'issue d'état, à migrer en artefacts.
 //! - Planning (Gantt) : `planning_get`, `planning_save` (issue cachée `cadence/planning`).
 //! - Architecture : `architecture_get`, `architecture_templates`, `architecture_files`,
 //!   `architecture_save` (canvas de cartes et arborescences cibles, fichiers `architecture/` du
@@ -58,6 +61,8 @@ use crate::{
     model::{self, IssueType, Status},
     projet, pulls, sprint,
 };
+
+mod artefacts_tools;
 
 type ToolResult = Result<CallToolResult, McpError>;
 
@@ -106,6 +111,9 @@ const WRITE_TOOLS: &[&str] = &[
     "docs_mkdir",
     "docs_move",
     "docs_delete",
+    "artefact_save",
+    "artefact_delete",
+    "artefact_migrate_design",
 ];
 
 /// `_meta` d'un outil appelable seulement par l'UI du plugin (contrat Cadence).
@@ -909,7 +917,7 @@ impl GestionProjet {
             hidden_issues: Arc::default(),
             recent_issues: Arc::default(),
             peer: Arc::default(),
-            tool_router: Self::tool_router(),
+            tool_router: Self::tool_router() + Self::artefacts_router(),
         })
     }
 
@@ -3432,7 +3440,7 @@ impl GestionProjet {
     }
 
     #[tool(
-        description = "Designs du projet (Claude Design) : nom, lien claude.ai, état (pending = lien seulement, imported = fichiers dans le dépôt sous `path`), branche, fichier d'entrée. À consulter quand l'utilisateur parle d'un design ou d'un écran à réaliser.",
+        description = "Anciens designs du projet (Claude Design), pas encore migrés en artefacts : nom, lien claude.ai, état (pending = lien seulement, imported = fichiers dans le dépôt sous `path`), branche, fichier d'entrée. Les designs, études et docs actuels sont dans list_artefacts.",
         annotations(read_only_hint = true)
     )]
     async fn list_designs(&self, Parameters(p): Parameters<RepoParams>) -> ToolResult {
@@ -3469,7 +3477,7 @@ impl GestionProjet {
     }
 
     #[tool(
-        description = "Ajoute un design au projet à partir de son lien claude.ai (état « pending » : fichiers à importer ensuite, comme le fait le skill « Importer un design »). Rend son identifiant.",
+        description = "Ancien registre des designs (remplacé par les artefacts) : pour ranger un design, une étude ou une doc, utiliser plutôt artefact_save (`kind`, `service`, `source` = lien claude.ai). Ajoute un design au registre à partir de son lien claude.ai (état « pending »). Rend son identifiant.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = false)
     )]
     async fn design_add(&self, Parameters(p): Parameters<DesignAddParams>) -> ToolResult {
@@ -4006,6 +4014,11 @@ mod tests {
             "docs_delete",
             "docs_bytes",
             "docs_table",
+            "list_artefacts",
+            "get_artefact",
+            "artefact_save",
+            "artefact_delete",
+            "artefact_migrate_design",
         ] {
             assert!(names.iter().any(|n| n == expected), "outil {expected} absent");
         }
@@ -4044,6 +4057,8 @@ mod tests {
             "invite_collaborator",
             "remove_collaborator",
             "design_delete",
+            "artefact_delete",
+            "artefact_migrate_design",
         ] {
             let tool = tools.iter().find(|t| t.name == name).unwrap();
             let meta = tool.meta.as_ref().expect("_meta");
@@ -4057,6 +4072,9 @@ mod tests {
             "project_set_duration",
             "design_add",
             "review_pull_request",
+            "list_artefacts",
+            "get_artefact",
+            "artefact_save",
         ] {
             let tool = tools.iter().find(|t| t.name == name).unwrap();
             assert!(tool.meta.is_none(), "{name} devrait être visible de l'IA");

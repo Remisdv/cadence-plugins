@@ -77,9 +77,11 @@ title = "Architecture"
 icon = "folder"
 section = "Conception"
 
+# Artefacts : pages HTML de Claude (études, docs, designs), rangées sur la branche permanente
+# `artefacts` du dépôt et rattachées aux services de l'architecture (identifiant historique).
 [[ui.views]]
 id = "designs"
-title = "Designs"
+title = "Artefacts"
 icon = "layers"
 section = "Conception"
 
@@ -119,13 +121,14 @@ schema = "settings.schema.json"
 # Toutes les actions déclarent un contexte : Cadence ne met dans la barre du plugin que les actions
 # sans contexte, qui partiraient d'un clic sans dépôt ni choix (tour d'IA lancé par erreur). Chacune
 # part de sa vue, avec `type` égal au contexte déclaré (exigé par Cadence) :
-# - document : écran Issues (ou Designs) une fois le document choisi,
-#   { type, repo, document = { text?, files? } } ou { …, design = "<id>" } ;
+# - document : écran Issues (ou Artefacts) une fois le document choisi,
+#   { type, repo, document = { text?, files? } } ou { …, artefact = "<id>" } (ou design = "<id>") ;
+# - artefact : « Importer » d'un artefact au lien claude.ai, { type, repo, artefact, url, name } ;
 # - architecture : page Architecture, { type, repo, service? } ;
 # - sprint : « Développer le sprint » de l'écran Sprint, { type, repo, group? } ;
 # - pulls : boîte « Relire les PR » (PR cochées, aucune par défaut) ou détail d'une PR,
 #   { type, repo, pulls = [numéros] } ;
-# - demande-design : boîte « Créer un design » (demande écrite), { type, repo, request, design? } ;
+# - demande-design : boîte « Créer un design » (demande écrite), { type, repo, request, design?, service? } ;
 # - planning : « Planifier avec l'IA » de la page Planning, { type, repo }.
 [[actions]]
 id = "extraire-issues"
@@ -135,11 +138,11 @@ mode = "chat"
 context = "document"
 
 [[actions]]
-id = "importer-design"
-label = "Importer un design"
-skill = "importer-design"
+id = "importer-artefact"
+label = "Importer un artefact"
+skill = "importer-artefact"
 mode = "chat"
-context = "design"
+context = "artefact"
 
 [[actions]]
 id = "adapter-architecture"

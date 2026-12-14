@@ -14,7 +14,8 @@ points et classée par priorité, sans jamais recréer ce qui existe déjà, pui
 
 `{ "type": "document", "repo": "<owner/name>", "document": { "text"?, "files"? } }` : l'écran
 Issues fait choisir le dépôt et le document **avant** de lancer l'action, qui ne part jamais sans
-document. Depuis l'écran Designs, le contexte porte `"design": "<id>"` (et un `document` vide).
+document. Depuis l'écran Artefacts, le contexte porte `"artefact": "<id>"` (et un `document`
+vide) ; un ancien contexte peut porter `"design": "<id>"`.
 Dans une conversation ouverte autrement (sans contexte), demande d'abord le dépôt s'il n'est pas
 clair.
 
@@ -33,11 +34,14 @@ Il peut arriver de plusieurs façons, toutes valables, seules ou ensemble :
   de fichiers (PDF compris). Si un fichier est illisible pour toi (format binaire inconnu, image sans
   texte), dis-le et demande à l'utilisateur d'en coller le texte.
 
-- un **design** du projet (Claude Design importé) : contexte `{ "repo", "design": "<id>" }` (bouton
-  « Créer des issues depuis ce design ») ou design cité dans le message. Lis-le avec
-  `gestion-projet__get_design` (chaque page HTML : `file`), ou dans le worktree sous son `path` ;
-  chaque écran ou composant visible devient un besoin. Cite le design dans le corps des issues
-  (« Design : `design/<id>/<page>.html` ») pour que « Implémenter » s'y réfère.
+- un **artefact** du projet (étude, doc ou design rangé sur la branche `artefacts`) : contexte
+  `{ "repo", "artefact": "<id>" }` (bouton « Créer des issues depuis cet artefact ») ou artefact
+  cité dans le message. Lis-le avec `gestion-projet__get_artefact` (texte de chaque page : `file`,
+  puis `next_offset` pour la suite). Pour un design, chaque écran ou composant visible devient un
+  besoin ; pour une étude ou une doc, chaque décision ou exigence. Range les issues sur le
+  **service** de l'artefact (`service`, voir `architecture_get`) quand il en a un, et cite-le dans
+  le corps des issues (« Artefact : `artefacts/<id>/<page>.html` ») pour que « Implémenter » s'y
+  réfère. Un ancien contexte `"design": "<id>"` se lit avec `gestion-projet__get_design`.
 
 S'il n'y a vraiment aucun document (conversation ouverte sans contexte, message vide), demande à
 l'utilisateur de coller le texte ou de joindre ses fichiers avec le trombone du chat, puis attends
@@ -57,7 +61,8 @@ Chaque outil du plugin prend le dépôt en paramètre `repo` (`owner/name`) : pa
 | `gestion-projet__list_categories` | catégories du dépôt (domaine › catégorie) : l'`id` à passer en `category` |
 | `gestion-projet__update_issue` | compléter après coup la section « Dépendances » d'une issue créée plus tôt dans la même passe |
 | `gestion-projet__roadmap` | jalons existants (nom, objectif, issues) et issues sans jalon |
-| `gestion-projet__list_designs`, `gestion-projet__get_design` | designs du projet et leurs pages (référence visuelle) |
+| `gestion-projet__list_artefacts`, `gestion-projet__get_artefact` | artefacts du projet (études, docs, designs, par service) et le texte de leurs pages |
+| `gestion-projet__get_design` | ancien design pas encore migré (`legacy_designs` de `list_artefacts`) |
 | `gestion-projet__jalon_save` | créer un jalon (`name` clair, `description` = objectif ; sans `id`) |
 | `gestion-projet__jalon_issues` | ranger les issues créées dans un jalon (`{ "repo", "id", "add": [numéros] }`) |
 | `gestion-projet__docs_list` | documents du projet rangés dans le dépôt (cahier des charges, sujet, fiches de mission, données attendues, comptes-rendus…) : arborescence |

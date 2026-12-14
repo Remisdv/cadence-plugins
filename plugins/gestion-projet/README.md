@@ -114,12 +114,17 @@ dans le dépôt par une pull request (ici #14). « Adapter le code » demande à
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | <img src="../../docs/captures/gestion-projet-architecture.png" alt="Architecture : système" width="420"> | <img src="../../docs/captures/gestion-projet-architecture-couches.png" alt="Architecture : couches de l'API" width="420"> |
 
-La vue **Designs** importe les maquettes de Claude Design dans le dépôt (dossier `design/`) et les
-affiche dans une visionneuse. Le design « Écrans de l'app » présente la liste des listes, une liste
-partagée et l'invitation d'un membre, au format téléphone. « Créer des issues depuis ce design »
-transforme les écrans en issues ; « Créer un design » en commande un nouveau à l'IA.
+La vue **Artefacts** range les pages produites par Claude : études, documentations et designs
+(maquettes de Claude Design). Déposez le fichier HTML (ou un ZIP, ou un dossier), collez le code,
+ou donnez le lien claude.ai et l'IA les récupère : ils sont enregistrés dans le dépôt, sur une
+branche `artefacts` à part (la branche principale reste propre), et se consultent ici par toute
+l'équipe, sans Claude et sans lien à partager. Chaque artefact peut être rattaché à un service de
+l'architecture (un design pour le front, un autre pour le back-office…) : la galerie se range par
+service et se filtre par catégorie. L'IA les lit quand elle cadre, crée, implémente ou relit.
+« Créer des issues depuis cet artefact » transforme les écrans ou les décisions en issues ;
+« Créer un design » en commande un nouveau à l'IA, pour le service choisi.
 
-<img src="../../docs/captures/gestion-projet-designs.png" alt="Visionneuse de designs" width="840">
+<img src="../../docs/captures/gestion-projet-designs.png" alt="Visionneuse d'artefacts" width="840">
 
 La vue **Documents** range les documents du projet : cahier des charges, sujet, fiches de mission,
 données attendues (CSV, Excel), comptes-rendus… Ils sont enregistrés dans le dépôt (dossier
@@ -153,7 +158,7 @@ tâche précise :
 | **Proposer des issues**                                    | Roadmap                      | complète un jalon                                                         |
 | **Planifier avec l'IA**                                    | Planning                     | construit le Gantt                                                        |
 | **Adapter le code à l'architecture**                       | Architecture                 | range le code selon l'arborescence cible et corrige les règles enfreintes |
-| **Créer des issues depuis ce design**, **Créer un design** | Designs                      | découpe les écrans en issues, ou commande un design à l'IA                |
+| **Créer des issues depuis cet artefact**, **Créer un design**, **Importer** | Artefacts   | découpe un design ou une étude en issues, commande un design à l'IA, ou récupère un artefact claude.ai |
 | **Préparer la release**                                    | Versions                     | notes de version, PR de release et release en brouillon                   |
 
 L'IA ne pousse jamais sur la branche par défaut. Les pull requests et les releases sont créées en
@@ -173,7 +178,8 @@ brouillon.
 
 Le plugin ne contacte que l'API GitHub (`api.github.com`), avec la connexion GitHub de Cadence.
 Votre jeton reste au trousseau du système. Tout est enregistré dans le dépôt : catégories, sprints
-et jalons (labels, milestones, issue d'état), documents du projet (`docs/intern`). Seul un cache des
+et jalons (labels, milestones, issue d'état), documents du projet
+(`docs/intern`), artefacts (branche `artefacts`). Seul un cache des
 documents déjà lus est gardé en local.
 
 ## Pour aller plus loin

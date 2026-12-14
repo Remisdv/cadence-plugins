@@ -191,17 +191,31 @@ export function planningContext(repo: string): { type: "planning"; repo: string 
 }
 
 /**
- * `creer-design` (`context = "demande-design"`) : la demande écrite dans la boîte, et le design
- * à modifier s'il y en a un. `null` sans demande : rien n'est lancé.
+ * `creer-design` (`context = "demande-design"`) : la demande écrite dans la boîte, l'artefact
+ * design à modifier s'il y en a un, et le service de l'architecture concerné. `null` sans
+ * demande : rien n'est lancé.
  */
 export function designRequestContext(
   repo: string,
   request: string,
   design?: string | null,
-): { type: "demande-design"; repo: string; request: string; design?: string } | null {
+  service?: string | null,
+): {
+  type: "demande-design";
+  repo: string;
+  request: string;
+  design?: string;
+  service?: string;
+} | null {
   const text = request.trim();
   if (!text) return null;
-  return { type: "demande-design", repo, request: text, ...(design ? { design } : {}) };
+  return {
+    type: "demande-design",
+    repo,
+    request: text,
+    ...(design ? { design } : {}),
+    ...(service ? { service } : {}),
+  };
 }
 
 export const conversationStates: Record<
@@ -337,7 +351,8 @@ export const views = {
   planning: { title: "Planning", icon: "calendar" },
   documents: { title: "Documents", icon: "folder" },
   architecture: { title: "Architecture", icon: "folder" },
-  designs: { title: "Designs", icon: "layers" },
+  /** Artefacts (études, docs, designs) ; identifiant historique `designs`. */
+  designs: { title: "Artefacts", icon: "layers" },
   "pull-requests": { title: "Pull requests", icon: "pullRequest" },
   "setup-depots": { title: "Dépôt et équipe", icon: "github" },
 } satisfies Record<string, ViewMeta>;

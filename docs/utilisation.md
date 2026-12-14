@@ -67,7 +67,7 @@ rail.
 | **Planning**        | diagramme de Gantt libre (phases, personnes, dépendances), « Planifier avec l'IA »                                                      |
 | **Versions**        | versions ouvertes et livrées, notes de version, « Préparer la release »                                                                 |
 | **Architecture**    | services et couches du projet, « Adapter le code à l'architecture »                                                                     |
-| **Designs**         | maquettes Claude Design, « Créer des issues depuis ce design »                                                                          |
+| **Artefacts**       | études, docs et designs HTML de Claude rangés par service, visionneuse, « Créer des issues depuis cet artefact », « Créer un design »   |
 | **Pull requests**   | PR ouvertes et fermées, CI, revues, « Relire les PR »                                                                                   |
 
 | Sprint en cours                                                                  | Roadmap                                                                   |
@@ -95,7 +95,7 @@ chat, d'autres travaillent en fond.
   cochées, rend un verdict, puis, **après votre confirmation**, approuve, fusionne et ferme
   l'issue. Une PR dont la CI est rouge n'est jamais fusionnée.
 - **Proposer des issues** (Roadmap), **Planifier avec l'IA** (Planning), **Préparer la release**
-  (Versions), **Créer des issues depuis un document** ou **depuis un design**.
+  (Versions), **Créer des issues depuis un document** ou **depuis un artefact**.
 
 L'IA ne pousse jamais sur la branche par défaut ; les pull requests et les releases sont créées en
 brouillon. Les conversations lancées depuis un sprint se retrouvent dans « Conversations du

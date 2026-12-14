@@ -4,6 +4,7 @@
 //! Journal sur stderr (stdout porte le protocole MCP) ; niveau réglable avec `RUST_LOG`.
 
 mod architecture;
+mod artefacts;
 mod categories;
 mod config;
 mod docs;

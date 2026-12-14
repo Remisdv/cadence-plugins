@@ -268,5 +268,12 @@ describe("actions : jamais d'un clic depuis la barre du plugin", () => {
       repo: "me/app",
       request: "Accueil",
     });
+    // Un design par service de l'architecture.
+    expect(designRequestContext("me/app", "Back-office", null, "web")).toEqual({
+      type: "demande-design",
+      repo: "me/app",
+      request: "Back-office",
+      service: "web",
+    });
   });
 });

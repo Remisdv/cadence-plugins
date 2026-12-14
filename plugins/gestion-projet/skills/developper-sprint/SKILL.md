@@ -18,7 +18,7 @@ est rattachée au sprint) : ignore-le.
 
 Ceux du skill « Implémenter » (`cadence__repo_checkout`, `gestion-projet__get_repository`,
 `get_issue`, `update_issue`, `create_pull_request`, `add_comment`, `architecture_get`,
-`list_designs`), plus :
+`list_artefacts`, `get_artefact`), plus :
 
 | Outil | Usage |
 | --- | --- |
