@@ -52,12 +52,14 @@ Les vues suivent le sélecteur de Cadence (`cadence.repos.selection()` / `onChan
 | ------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Sprint en cours (`sprint`)      | Pilotage       | « Démarrer le projet », barre des sprints automatiques (pause, durée confirmée — prochain sprint ou sprint en cours —, « Clore le sprint » en avance, capacité), KPI, kanban par état, burndown et progression **en story points**, sprints terminés et leur livraison (`sprint_summary`, `project_*`) ; « Ajouter des issues » (carnet dans l'ordre de la roadmap, cases ou glisser sur le tableau) et retrait d'une carte « À faire » (`sprint_backlog`, `sprint_issues`) ; colonne « En revue » sélectionnable (« Relire », « Relire la sélection (n) »), PR de chaque tâche retrouvée même vers `release/x` ; **Conversations du sprint** ; un sprint par dépôt en mode « Tous les dépôts » (un seul dépôt suivi : il est pris d'office) |
 | Issues (`issues`)               | Pilotage       | table groupée façon Monday / Jira : arbre des catégories à gauche (domaine › catégorie, compteurs, filtre, « Gérer les catégories »), groupes repliables à la couleur du domaine (nombre, story points, répartition des états), regroupement par domaine, catégorie, état, version ou priorité et tri (priorité, roadmap, numéro, activité) dans le menu « Affichage », colonnes à afficher, recherche ; catégorie, état, étape et priorité modifiables dans la cellule (`update_issue`), un changement d'étape demandant une note historisée en commentaire ; mode « Tous les dépôts », « Nouvelle issue » (catégorie comprise, préremplie depuis « Ajouter une issue » d'un groupe), « Depuis un document », « Compléter » et « Implémenter » au survol |
+| Réunions (`reunions`)           | Pilotage       | réunions passées et à venir (liste « À venir » puis par mois, recherche, filtre par type) ; fiche : titre, date, heure, durée, type, participants (membres du dépôt `@login` ou noms libres), ordre du jour, notes, décisions, actions (responsable, échéance, faite), documents liés (ouverts dans Documents) ; accueil « Actions ouvertes » de toutes les réunions, à cocher ; « Planifier la suivante », « Rédiger avec l'IA », « Compte-rendu depuis des notes » (`list_reunions`, `get_reunion`, `save_reunion`, `delete_reunion`) |
 | Catégories (`categories`)       | Pilotage       | taxonomie du dépôt : domaines, catégories et pipelines livrés (masquables), catégories et domaines ajoutés par l'équipe (couleur, pipeline facultatif), enregistrés dans l'état partagé (`save_categories`) |
 | Issue (`issue`, cachée)         | —              | détail ouvert depuis les listes, le kanban, la Roadmap et les Versions : description et commentaires rendus, version, jalon, labels, estimation, priorité, PR liées ; « Implémenter », « Relire », « Compléter », « Ouvrir sur GitHub » |
 | Roadmap (`roadmap`)             | Planification  | Gantt des **projets** (un projet = un jalon côté données) : une ligne par projet, échelle jours / semaines / mois, barre du début à l'échéance (estimées en pointillé) remplie selon les issues faites, ligne « Sans projet » ; clic sur une ligne → détail à droite : dates, échéance dans N jours, avancement, fin estimée, issues (état, assignés, points, sprint), « Modifier », « Ranger des issues », « Proposer des issues », « Mettre dans le sprint en cours » (`sprint_issues`), ordre des projets ; « Nouveau projet » |
 | Planning (`planning`)           | Planification  | Gantt libre (étude, conception, développement, recette…) : phases, personnes, dépendances, avancement, jalons-dates ; glisser une barre ou ses bords, « Planifier avec l'IA » |
 | Versions (`versions`)           | Planification  | liste des versions ouvertes et livrées ; détail : KPI, portée, notes de version, PR, release, burndown, conditions de clôture, « Clôturer la version » (`update_milestone`) et « Préparer la release » |
-| Architecture (`architecture`)   | Conception     | canvas (React Flow) : cartes de services avec logo de techno et technos secondaires, zones, notes, liens libres ; palette de technos ; en entrant dans une carte, arborescence cible du service comparée au dépôt (`architecture_files`), règles, conventions ; modèles prêts ; enregistrement par PR ; « Adapter le code » |
+| Architecture fonctionnelle (`fonctionnel`) | Conception | carte des grands blocs fonctionnels (React Flow) reliés par des flux (libellé, sens, données) ; bloc : rôle, couleur, services techniques, compteurs et avancement des issues liées ; en entrant dans un bloc : **Fonctionnalités** (user stories MoSCoW, critères, pages, droits par rôle, issues liées), **Pages** (parcours de navigation, filtre « Voir en tant que », maquette), **Rôles et droits** (matrice rôles × fonctionnalités aucun / lecture / écriture, accès aux pages), **Données** (entités, flux du bloc) ; enregistrement direct sur la branche par défaut (`fonctionnel_get`, `fonctionnel_save`, `fonctionnel_link`) ; « Rédiger avec l'IA », « Proposer les issues avec l'IA », « Générer la maquette avec l'IA » |
+| Architecture technique (`architecture`) | Conception | canvas (React Flow) : cartes de services avec logo de techno et technos secondaires, zones, notes, liens libres ; palette de technos ; en entrant dans une carte, arborescence cible du service comparée au dépôt (`architecture_files`), règles, conventions ; modèles prêts ; enregistrement par PR ; « Adapter le code » |
 | Artefacts (`designs`)           | Conception     | études, docs et designs HTML de Claude rangés sur la branche `artefacts` : galerie par service de l'architecture, filtres (catégorie, service, recherche), ajout par fichier, ZIP, dossier, HTML collé ou lien claude.ai (import par l'IA), visionneuse en page ou sur plan de travail, « Créer des issues depuis cet artefact », migration des anciens designs |
 | Pull requests (`pull-requests`) | Code           | PR ouvertes / fermées, CI, revues, version (milestone ou branche cible `release/<version>`), +/−, issue liée (« Closes » ou branche `<type>/<n>-…`) ; détail (description, checks, revues, fichiers) et « Prête pour la revue » (`mark_pull_request_ready`)                                                     |
 | Dépôts suivis (`setup-depots`, cachée) | —       | dépôts suivis, dépôts du compte à suivre                                                                                                                                                               |
@@ -78,7 +80,8 @@ pnpm --dir plugins/gestion-projet/ui dev   # hors de Cadence, avec des données 
 
 Le contexte d'une action porte toujours le dépôt concerné (`repo`, celui de l'issue ou de la
 version) et `type`, égal au type de contexte que l'action déclare (`issue`, `version`, `jalon`,
-`artefact`, `review`, `document`, `sprint`, `pulls`, `architecture`, `planning`, `demande-design`) :
+`artefact`, `review`, `document`, `sprint`, `pulls`, `architecture`, `planning`, `demande-design`,
+`reunion`, `fonctionnel`) :
 Cadence refuse sinon de la lancer. **Toutes les actions déclarent un type** : Cadence ne met dans la
 barre du plugin que les actions sans contexte, qui partiraient d'un clic sans dépôt ni choix (un
 tour d'IA lancé par erreur). Chacune part donc de sa vue, après une boîte de choix quand il faut
@@ -97,6 +100,10 @@ choisir quelque chose (PR à relire, demande de design, document).
 | Relire les PR       | `relire-pr`         | chat | `{ "type": "pulls", "repo", "pulls": [51, 52] }` (PR cochées dans la boîte, aucune d'office, ou PR du détail) | relecteur |
 | Relire et valider   | `relire-valider`    | chat | `{ "type": "review", "repo", "items": [{ "issue": 42, "pr": 51 }], "group" }` | relecteur |
 | Créer un design     | `creer-design`      | chat | `{ "type": "demande-design", "repo", "request", "design"?, "service"? }` (boîte de demande ; `design` : artefact à modifier, `service` : service de l'architecture) | — |
+| Rédiger le compte-rendu | `rediger-compte-rendu` | chat | `{ "type": "reunion", "repo", "reunion"?, "notes"? }` (fiche d'une réunion, ou notes seules : réunion retrouvée ou créée) | — |
+| Rédiger l'architecture fonctionnelle | `rediger-fonctionnel` | chat | `{ "type": "fonctionnel", "repo", "block"? }` (page Architecture fonctionnelle, écran d'accueil ou bloc) | — |
+| Proposer les issues avec l'IA | `fonctionnel-vers-issues` | chat | `{ "type": "fonctionnel", "repo", "block"?, "features"? }` (tout le document, un bloc ou une fonctionnalité) | — |
+| Générer la maquette avec l'IA | `generer-maquette` | chat | `{ "type": "fonctionnel", "repo", "block", "page" }` (page d'un bloc) | — |
 | Adapter le code à l'architecture | `adapter-architecture` | chat | `{ "type": "architecture", "repo", "service"? }` (page Architecture) | — |
 | Préparer la release | `preparer-release`  | fond | `{ "type": "version", "repo", "version" }` | déploiement |
 
@@ -139,7 +146,7 @@ Tous les outils de dépôt prennent `repo` (`owner/name`), qui doit être un dé
 
 Chaque outil porte ses annotations MCP : `readOnlyHint: true` pour les lectures (`get_*`, `list_*`,
 `sprint_summary`, `sprint_backlog`, `roadmap`, `planning_get`, `architecture_get`,
-`architecture_templates`), qui passent sans carte d'accord en mode « Demander » ; les écritures
+`architecture_templates`, `list_reunions`, `get_reunion`, `fonctionnel_get`), qui passent sans carte d'accord en mode « Demander » ; les écritures
 déclarent `destructiveHint` (vrai pour fusion, fermeture, suppression, clôture, remplacement du
 planning) et `idempotentHint`.
 
@@ -168,6 +175,51 @@ planning) et `idempotentHint`.
 | `project_start`, `project_pause`, `project_resume`, `project_set_duration` (`apply` : `next` par défaut, `current` après confirmation), `project_close_sprint` (`to_backlog` : issues rendues au carnet au lieu d'être reportées ; IA : à la demande explicite de l'utilisateur) | ✓ sprints automatiques : issue d'état `cadence/sprints`, milestones, branches `release/x`, remplissage, fusion et tag, clôture anticipée (voir « Sprints automatiques ») |
 | `project_ship_release` (réservé à l'UI)               | ✓ « Fusionner maintenant » la release d'un sprint terminé sans attendre une CI (refuse une CI rouge ou en cours, un conflit)                                  |
 | `sprint_issues`, `sprint_backlog`                     | ✓ ajouter / retirer des issues du sprint en cours ; carnet (issues sans version) dans l'ordre de remplissage, avec jalon et poids |
+
+## Réunions (comptes-rendus)
+
+Les réunions ne passent plus par des issues : la vue **Réunions** note chaque réunion, passée ou à
+venir, et sa fiche. Une fiche = un fichier Markdown du dépôt, rangé avec les documents :
+`<documents_dir>/Réunions/AAAA-MM-JJ-titre.md` (`docs/intern` par défaut), commité directement sur
+la branche par défaut (comme les documents, un commit par enregistrement). Le fichier est lisible
+sur GitHub, modifiable à la main, et trouvé par `docs_search` :
+
+```markdown
+---
+titre: "Point client"
+date: "2026-12-14"
+heure: "14:00"
+duree: 60
+type: "client"
+participants: ["@octocat", "Mme Dupont (client)"]
+documents: ["Sujet et cahier des charges/cdc.pdf"]
+---
+
+# Point client
+
+## Ordre du jour
+## Notes
+## Décisions
+- On garde PostgreSQL.
+
+## Actions
+- [ ] **@octocat** : envoyer le devis — échéance 2026-12-20
+```
+
+L'en-tête porte une valeur JSON par ligne (du YAML valide). Types : `interne`, `client`, `copil`,
+`sprint`, `atelier`, `autre`. Personnes : `@login` d'un membre du dépôt ou nom libre. Les actions ne
+sont pas liées aux issues : on les coche dans la fiche (ou dans « Actions ouvertes »). La lecture
+est tolérante (fichier écrit à la main : `* ` ou `1. `, `[X]`, « (échéance : … ) », sections
+inconnues gardées dans les notes) ; un titre `## ` des notes est enregistré en `### `.
+L'identifiant est le nom du fichier ; changer la date ou le titre renomme le fichier.
+
+Outils : `list_reunions` (lecture : réunions triées par date, `upcoming`, `written`, décisions et
+actions, `open_actions` de toutes les réunions avec `late` ; filtres `query`, `person`, `from`,
+`to`), `get_reunion` (fiche complète, `sha`, Markdown), `save_reunion` (créer sans `id`, ou
+remplacer avec `id` et `sha` : refusé si la fiche a changé entre-temps ; une IA ne l'appelle
+qu'après accord explicite), `delete_reunion` (réservé à l'écran). Le skill `rediger-compte-rendu`
+met en forme des notes brutes ou une transcription et n'enregistre qu'après accord. Les skills qui
+lisent les documents peuvent aussi lire les réunions (décisions, qui fait quoi).
 
 ## Catégories
 
@@ -329,6 +381,51 @@ tête (« Migrer », « Tout migrer ») : `artefact_migrate_design` copie leurs 
 existants, sans les retransférer) dans `artefacts/<id>/` avec la catégorie `design`, puis les
 retire du registre. `list_designs` et `get_design` restent pour les lire avant migration.
 
+## Architecture fonctionnelle
+
+L'écran Architecture fonctionnelle décrit le produit tel que les utilisateurs le vivent, avant
+l'architecture technique : une **carte** de grands blocs (front espace client, back-office, API,
+stockage, ingestion…) reliés par des **flux** (libellé, sens simple ou double, données
+transportées), lisible d'un coup d'œil. Un bloc porte une description, une couleur, les **services
+techniques** qui le réalisent (ids de `architecture/architecture.json`), ses compteurs (rôles,
+pages, fonctionnalités) et l'avancement des issues liées. En entrant dans un bloc :
+
+- **Fonctionnalités** : user stories « En tant que <rôle>, je veux… afin de… », priorité MoSCoW
+  (`must`, `should`, `could`, `wont`), critères d'acceptation courts, pages concernées, droits de
+  chaque rôle, issues liées (numéros) ;
+- **Pages** : pages du bloc, rôles qui y accèdent, navigation (`links`, vers une page de n'importe
+  quel bloc), parcours dessiné et filtrable par rôle, **maquette** (id d'un artefact `design`) ;
+- **Rôles et droits** : rôles du projet (communs à tous les blocs), matrice rôles × fonctionnalités
+  (aucun / lecture / écriture, clic pour changer), accès aux pages ;
+- **Données** : entités (nom, champs) et flux du bloc.
+
+Stockage : `architecture/fonctionnel.json` (source, `version: 1`) et `architecture/FONCTIONNEL.md`
+(généré : schéma Mermaid des blocs et flux, rôles, pages, fonctionnalités avec critères et issues,
+matrice des droits, données), commités **directement sur la branche par défaut** (comme Documents
+et Réunions, sans PR). L'écriture exige le `sha` lu : un document modifié entre-temps est refusé
+(« Recharger » dans l'écran). Identifiants : minuscules, chiffres, `-`, `_` ; pages et
+fonctionnalités uniques dans tout le document ; rôles, pages et blocs cités doivent exister ; la
+validation est faite par le serveur (`server/src/fonctionnel.rs`).
+
+Outils :
+
+- `fonctionnel_get` (lecture) : document complet ou un bloc (`block`), `sha`, statistiques, état
+  des issues liées (`issues`), services de l'architecture technique, Markdown sur demande ;
+- `fonctionnel_save` : remplace le document (`sha` requis s'il existe) et régénère le Markdown ;
+- `fonctionnel_link` : ajoute ou retire des issues d'une fonctionnalité (`feature`, `add_issues`,
+  `remove_issues`) ou rattache / détache la maquette d'une page (`page`, `maquette`), sans réécrire
+  le reste.
+
+Les maquettes sont des artefacts (catégorie `design`, branche `artefacts`) : « Générer la maquette
+avec l'IA » (skill `generer-maquette`) écrit un HTML autonome et cliquable, le range avec
+`artefact_save` puis le rattache avec `fonctionnel_link` ; « Ouvrir la maquette » ouvre Artefacts
+sur cet artefact (route `designs` avec `{ "artefact", "from": "fonctionnel" }`). « Proposer les
+issues avec l'IA » (skill `fonctionnel-vers-issues`) propose issues, estimations, priorités (déduites
+de MoSCoW) et jalons, crée ce qui est validé, puis lie chaque issue à sa fonctionnalité
+(`fonctionnel_link`) ; le corps de l'issue cite la fonctionnalité. « Rédiger avec l'IA »
+(skill `rediger-fonctionnel`) complète le document depuis les documents et les réunions du projet.
+En `pnpm dev`, `?view=fonctionnel` montre un exemple (`&vide` : écran d'accueil).
+
 ## Architecture
 
 L'écran Architecture est un **canvas** (React Flow, `@xyflow/react`) : des **cartes** de services
@@ -363,12 +460,14 @@ puis après accord refactore dans une PR ou crée des issues. Outils : `architec
 
 Tout se demande aussi dans le chat de Cadence, sans ouvrir les écrans : les skills du plugin sont
 dans le menu Skills (`/cadence:gestion-projet-…`) et ses outils sont visibles de l'IA (sauf
-`get_account`, `list_account_repos`, `design_delete`, `artefact_delete` et
+`get_account`, `list_account_repos`, `design_delete`, `delete_reunion`, `artefact_delete` et
 `artefact_migrate_design`, réservés à l'écran). Exemples :
 « ajoute une fonctionnalité d'export PDF » (issues), « développe le sprint », « relis les PR et
 fusionne ce qui est bon », « décale la recette d'une semaine dans le planning », « passe les sprints
 à trois semaines » (`project_set_duration`), « fais-moi le design de l'écran d'accueil », « range cette étude dans les artefacts du service API »,
-« ajoute un worker à l'architecture puis adapte le code ». Les outils qui écrivent (sprints,
+« ajoute un worker à l'architecture puis adapte le code », « voici mes notes de la réunion client
+de ce matin, fais-en le compte-rendu » (`rediger-compte-rendu`), « qu'a-t-on décidé au dernier
+COPIL ? qui doit encore faire quoi ? » (`list_reunions`). Les outils qui écrivent (sprints,
 planning, architecture, fusion) ne servent qu'à la demande explicite de l'utilisateur.
 
 Revue des PR : `get_pull_request_diff` (patchs), `review_pull_request` (APPROVE /

@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux seulement ici ; release.yml construit les quatre cibles de scripts/lib/targets.ts
+        # Linux ici (vérification du code, minutes gratuites) ; release.yml construit Windows
         # (vérifié par scripts/lib/scripts.test.ts).
         include:
           - target: linux-x86_64

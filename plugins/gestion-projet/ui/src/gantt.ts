@@ -44,7 +44,9 @@ export function ganttRange(
   const starts = [today, ...tasks.map((t) => t.start)].sort();
   const ends = [today, ...tasks.map((t) => t.end)].sort();
   const margin = zoom === "month" ? 21 : zoom === "week" ? 10 : 4;
-  const start = mondayOf(addDays(starts[0]!, -margin));
+  const first = addDays(starts[0]!, -margin);
+  // Vue par mois : commence au 1er du mois, sans bout de mois tronqué à gauche.
+  const start = zoom === "month" ? `${first.slice(0, 8)}01` : mondayOf(first);
   const end = addDays(ends[ends.length - 1]!, margin + (zoom === "day" ? 7 : 28));
   return { start, days: daysBetween(start, end) + 1 };
 }
@@ -78,7 +80,8 @@ export function ticks(start: string, days: number, zoom: Zoom): Tick[] {
         label: `${Number(iso.slice(8))} ${monthShort.format(new Date(toTime(iso)))}`,
         major: false,
       });
-    else if (zoom === "month" && (firstOfMonth || i === 0))
+    // Début de période en milieu de mois : libellé seulement s'il a la place avant le mois suivant.
+    else if (zoom === "month" && (firstOfMonth || (i === 0 && 32 - Number(iso.slice(8)) >= 20)))
       out.push({ offset: i, label: monthFmt.format(new Date(toTime(iso))), major: true });
   }
   return out;

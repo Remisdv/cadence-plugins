@@ -24,6 +24,7 @@ le service si l'architecture en a plusieurs qui ont une interface.
 | Artifact (outil de Claude Code) | créer ou modifier le design sur claude.ai : `action: "quickstart"` avec `intent: "design"`, puis création depuis le type Design et ses instructions ; `read` pour un design existant ; `list` + `read` avec `paths` pour récupérer ses fichiers sur le disque |
 | `gestion-projet__list_artefacts`, `get_artefact` | artefacts du projet : designs du même service (style à reprendre), design à modifier (son `source` est le lien claude.ai), études et docs utiles |
 | `gestion-projet__architecture_get` | le service (techno du front, dossier) pour des écrans réalisables |
+| `gestion-projet__fonctionnel_get` | architecture fonctionnelle (`architecture/FONCTIONNEL.md`) : blocs, rôles, pages, user stories MoSCoW avec critères d'acceptation et droits par rôle, entités ; `issues` des fonctionnalités : la fonctionnalité qu'une issue réalise |
 | `cadence__repo_checkout` | worktree pour lire l'interface actuelle (composants, tokens, écrans) |
 | `gestion-projet__artefact_save` | ranger le design dans les artefacts du projet |
 

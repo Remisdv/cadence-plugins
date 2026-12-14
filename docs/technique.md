@@ -34,7 +34,8 @@ bin/<cible>/<exe>    serveur MCP natif par plateforme (optionnel)
 README.md
 ```
 
-Cibles : `windows-x86_64`, `macos-aarch64`, `macos-x86_64`, `linux-x86_64`.
+Cibles du contrat : `windows-x86_64`, `macos-aarch64`, `macos-x86_64`, `linux-x86_64`. Cadence
+étant Windows only, les releases ne publient que `windows-x86_64`.
 
 Il n'y a pas d'espace de travail : Cadence lance **un seul processus serveur par plugin** (MCP sur
 stdio), avec l'environnement :
@@ -172,13 +173,12 @@ pnpm package documents --allow-missing-targets   # archive locale dans out/
 
 Sur une pull request, la CI (`ci.yml`) valide les manifestes (version incrémentée comprise),
 vérifie les types et lance les tests, construit les UI, assemble l'archive de chaque plugin (sans
-binaires) et teste puis construit les serveurs sur les quatre cibles (`macos-x86_64` en
-compilation croisée, sans tests).
+binaires) et teste puis construit les serveurs sous Linux (vérification du code seulement).
 
 Sur `main`, la release (`release.yml`) refait ces vérifications puis publie chaque plugin dont la
-version du manifeste n'a pas encore de tag `<id>-v<version>` : tests et build des serveurs sur les
-quatre plateformes (Linux sur Ubuntu 22.04, pour la glibc), assemblage de `<id>-<version>.zip` +
-`.sha256` avec un binaire par cible, release GitHub. `catalog.json` est ensuite régénéré à chaque
+version du manifeste n'a pas encore de tag `<id>-v<version>` : tests et build des serveurs pour
+Windows (`windows-latest`), assemblage de `<id>-<version>.zip` + `.sha256` avec le binaire
+Windows, release GitHub. `catalog.json` est ensuite régénéré à chaque
 push sur `main` et téléversé sur la release fixe `catalog` ; `workflow_dispatch` relance le tout à
 la main. Pour proposer un plugin, voir [CONTRIBUTING.md](../CONTRIBUTING.md).
 

@@ -57,6 +57,9 @@ const files = new Map<string, Uint8Array>([
   ["Comptes-rendus/.gitkeep", new Uint8Array()],
 ]);
 
+/** Fichiers simulés, partagés avec les réunions simulées (`dev-reunions.ts`). */
+export const docFiles = files;
+
 function kindOf(path: string): DocKind {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   if (ext === "pdf") return "pdf";

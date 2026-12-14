@@ -52,13 +52,14 @@ import { DesignRequestDialog } from "./DesignRequestDialog";
 const notifyError = (e: unknown) =>
   cadence.notify(isCadenceError(e) ? e.message : String(e), "error");
 
-export function ArtefactsView() {
+export function ArtefactsView({ params = {} }: { params?: Record<string, string> }) {
   const { repos, repo, ready, error } = useSelection();
   const catalog = useCatalog();
   const [tick, setTick] = useState(0);
   const [dialog, setDialog] = useState<DialogMode | null>(null);
   const [requesting, setRequesting] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  // `{ artefact }` (lien depuis une page de l'architecture fonctionnelle) : ouvert d'emblée.
+  const [open, setOpen] = useState<string | null>(params.artefact || null);
   const [kind, setKind] = useState<ArtefactKind | "all">("all");
   const [service, setService] = useState("all");
   const [query, setQuery] = useState("");
@@ -196,6 +197,17 @@ export function ArtefactsView() {
           repo && <span className="mono text-caption text-tx3">{repo} · branche artefacts</span>
         }
       >
+        {opened && params.from === "fonctionnel" && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="arrowRight"
+            className="[&_svg]:rotate-180"
+            onClick={() => void cadence.navigate("fonctionnel")}
+          >
+            Architecture fonctionnelle
+          </Button>
+        )}
         {opened && (
           <Button
             size="sm"

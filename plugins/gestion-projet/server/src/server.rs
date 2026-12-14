@@ -29,9 +29,16 @@
 //! - Anciens designs (Claude Design) : `list_designs`, `get_design`, `design_add`, `design_update`,
 //!   `design_delete` ; fichiers sous `design/<id>`, registre dans l'issue d'état, à migrer en artefacts.
 //! - Planning (Gantt) : `planning_get`, `planning_save` (issue cachée `cadence/planning`).
+//! - Réunions (comptes-rendus) : `list_reunions`, `get_reunion`, `save_reunion`,
+//!   `delete_reunion` (réservé à l'UI) ; fichiers Markdown sous `<documents_dir>/Réunions`
+//!   (voir `reunions_tools`).
 //! - Architecture : `architecture_get`, `architecture_templates`, `architecture_files`,
 //!   `architecture_save` (canvas de cartes et arborescences cibles, fichiers `architecture/` du
 //!   dépôt, modifiés par une branche `archi/…` et une PR).
+//! - Architecture fonctionnelle (recueil du besoin) : `fonctionnel_get`, `fonctionnel_save`,
+//!   `fonctionnel_link` ; blocs, rôles, pages, fonctionnalités, données et flux dans
+//!   `architecture/fonctionnel.json` (+ `FONCTIONNEL.md`), commit direct sur la branche par défaut
+//!   (voir `fonctionnel_tools`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
@@ -63,6 +70,8 @@ use crate::{
 };
 
 mod artefacts_tools;
+mod fonctionnel_tools;
+mod reunions_tools;
 
 type ToolResult = Result<CallToolResult, McpError>;
 
@@ -111,9 +120,13 @@ const WRITE_TOOLS: &[&str] = &[
     "docs_mkdir",
     "docs_move",
     "docs_delete",
+    "save_reunion",
+    "delete_reunion",
     "artefact_save",
     "artefact_delete",
     "artefact_migrate_design",
+    "fonctionnel_save",
+    "fonctionnel_link",
 ];
 
 /// `_meta` d'un outil appelable seulement par l'UI du plugin (contrat Cadence).
@@ -917,7 +930,10 @@ impl GestionProjet {
             hidden_issues: Arc::default(),
             recent_issues: Arc::default(),
             peer: Arc::default(),
-            tool_router: Self::tool_router() + Self::artefacts_router(),
+            tool_router: Self::tool_router()
+                + Self::reunions_router()
+                + Self::artefacts_router()
+                + Self::fonctionnel_router(),
         })
     }
 
@@ -3708,7 +3724,10 @@ impl GestionProjet {
     }
 }
 
-#[tool_handler]
+// Le routeur de l'instance (`self.tool_router`) réunit les outils de base, des réunions, des
+// artefacts et de l'architecture fonctionnelle : la liste vue par l'IA doit venir de lui, pas de
+// `Self::tool_router()`.
+#[tool_handler(router = self.tool_router)]
 impl ServerHandler for GestionProjet {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
@@ -4014,13 +4033,43 @@ mod tests {
             "docs_delete",
             "docs_bytes",
             "docs_table",
+            "list_reunions",
+            "get_reunion",
+            "save_reunion",
+            "delete_reunion",
             "list_artefacts",
             "get_artefact",
             "artefact_save",
             "artefact_delete",
             "artefact_migrate_design",
+            "fonctionnel_get",
+            "fonctionnel_save",
+            "fonctionnel_link",
         ] {
             assert!(names.iter().any(|n| n == expected), "outil {expected} absent");
+        }
+    }
+
+    /// La liste vue par l'IA (`tools/list`) contient aussi les outils des réunions, des artefacts et
+    /// de l'architecture fonctionnelle.
+    #[test]
+    fn lists_the_tools_of_every_router() {
+        let s = server(&[]);
+        for name in [
+            "list_issues",
+            "list_reunions",
+            "get_reunion",
+            "save_reunion",
+            "list_artefacts",
+            "artefact_save",
+            "fonctionnel_get",
+            "fonctionnel_save",
+            "fonctionnel_link",
+        ] {
+            assert!(
+                ServerHandler::get_tool(&s, name).is_some(),
+                "{name} absent de tools/list"
+            );
         }
     }
 
@@ -4057,6 +4106,7 @@ mod tests {
             "invite_collaborator",
             "remove_collaborator",
             "design_delete",
+            "delete_reunion",
             "artefact_delete",
             "artefact_migrate_design",
         ] {
@@ -4075,6 +4125,9 @@ mod tests {
             "list_artefacts",
             "get_artefact",
             "artefact_save",
+            "fonctionnel_get",
+            "fonctionnel_save",
+            "fonctionnel_link",
         ] {
             let tool = tools.iter().find(|t| t.name == name).unwrap();
             assert!(tool.meta.is_none(), "{name} devrait être visible de l'IA");
@@ -4148,6 +4201,7 @@ mod tests {
             "planning_get",
             "architecture_templates",
             "architecture_files",
+            "fonctionnel_get",
         ] {
             assert_eq!(hint(name).read_only_hint, Some(true), "{name}");
         }

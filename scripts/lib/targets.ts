@@ -1,4 +1,7 @@
-/** Plateformes des serveurs natifs : dossier `bin/<cible>/` de l'archive. */
+/**
+ * Plateformes des serveurs natifs : dossier `bin/<cible>/` de l'archive. Cadence est Windows only :
+ * les releases ne construisent plus que Windows (le contrat accepte toujours les autres cibles).
+ */
 export interface Target {
   /** Nom de la cible dans l'archive (contrat Cadence). */
   id: "windows-x86_64" | "macos-aarch64" | "macos-x86_64" | "linux-x86_64";
@@ -10,9 +13,6 @@ export interface Target {
 
 export const TARGETS: readonly Target[] = [
   { id: "windows-x86_64", rust: "x86_64-pc-windows-msvc", exe: ".exe" },
-  { id: "macos-aarch64", rust: "aarch64-apple-darwin", exe: "" },
-  { id: "macos-x86_64", rust: "x86_64-apple-darwin", exe: "" },
-  { id: "linux-x86_64", rust: "x86_64-unknown-linux-gnu", exe: "" },
 ];
 
 export function binaryName(bin: string, target: Target): string {

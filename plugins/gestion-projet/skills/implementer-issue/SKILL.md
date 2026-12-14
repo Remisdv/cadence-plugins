@@ -34,6 +34,7 @@ contexte.
 | `gestion-projet__get_issue` | description, critères d'acceptation, type (`type/*`), commentaires |
 | `gestion-projet__list_artefacts`, `gestion-projet__get_artefact` | artefacts du projet (études, docs, designs), par service : référence des écrans et des choix techniques |
 | `gestion-projet__architecture_get` | architecture à suivre : services, arborescence cible (dossiers et rôles), règles, conventions |
+| `gestion-projet__fonctionnel_get` | architecture fonctionnelle (`architecture/FONCTIONNEL.md`) : blocs, rôles, pages, user stories MoSCoW avec critères d'acceptation et droits par rôle, entités ; `issues` des fonctionnalités : la fonctionnalité qu'une issue réalise |
 | `gestion-projet__update_issue` | passer l'issue en `status: "doing"` puis `"review"` |
 | `gestion-projet__create_pull_request` | ouvrir la PR en brouillon (`draft: true`) |
 | `gestion-projet__add_comment` | lier la PR dans l'issue, résumer le travail |

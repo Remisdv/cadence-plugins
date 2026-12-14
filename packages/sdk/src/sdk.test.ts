@@ -53,7 +53,9 @@ describe("poignée de main", () => {
 describe("requêtes", () => {
   it("call renvoie structuredContent, ou le texte", async () => {
     const { cadence, host } = connectMock({ tools });
-    const result = await cadence.call<{ issues: { number: number }[] }>("list_issues", { state: "open" });
+    const result = await cadence.call<{ issues: { number: number }[] }>("list_issues", {
+      state: "open",
+    });
     expect(result.issues[0]?.number).toBe(12);
     expect(await cadence.call("plain")).toBe("bonjour");
     expect(host.requests.map((r) => r.method)).toEqual(["hello", "tool.call", "tool.call"]);
@@ -79,7 +81,12 @@ describe("requêtes", () => {
           kind: "response",
           id: m.id,
           ok: true,
-          result: { api: 1, plugin: { id: "x", version: "0" }, theme: {}, route: { view: "a", params: {} } },
+          result: {
+            api: 1,
+            plugin: { id: "x", version: "0" },
+            theme: {},
+            route: { view: "a", params: {} },
+          },
         });
       }
     });
@@ -88,7 +95,9 @@ describe("requêtes", () => {
   });
 
   it("annule avec un AbortSignal", async () => {
-    const { cadence } = connectMock({ tools: { slow: () => new Promise((r) => setTimeout(r, 1_000)) } });
+    const { cadence } = connectMock({
+      tools: { slow: () => new Promise((r) => setTimeout(r, 1_000)) },
+    });
     await cadence.ready();
     const controller = new AbortController();
     const call = cadence.call("slow", {}, { signal: controller.signal });
@@ -123,7 +132,10 @@ describe("événements", () => {
     host.emit("issues-changed", { number: 3 });
     host.emit("autre");
     await new Promise((r) => setTimeout(r, 0));
-    expect(named).toHaveBeenCalledWith({ number: 3 }, { name: "issues-changed", data: { number: 3 } });
+    expect(named).toHaveBeenCalledWith(
+      { number: 3 },
+      { name: "issues-changed", data: { number: 3 } },
+    );
     expect(all).toHaveBeenCalledTimes(2);
   });
 
@@ -171,11 +183,16 @@ describe("service repos", () => {
   });
 
   it("suit et cesse de suivre, avec notification des changements", async () => {
-    const { cadence, host } = connectMock({ repos: { repos: ["me/app"], selection: { kind: "all" } } });
+    const { cadence, host } = connectMock({
+      repos: { repos: ["me/app"], selection: { kind: "all" } },
+    });
     await cadence.ready();
     const changes: ReposChange[] = [];
     const off = cadence.repos.onChange((c) => changes.push(c));
-    expect((await cadence.repos.follow(" me/site ")).map((r) => r.fullName)).toEqual(["me/app", "me/site"]);
+    expect((await cadence.repos.follow(" me/site ")).map((r) => r.fullName)).toEqual([
+      "me/app",
+      "me/site",
+    ]);
     await tick();
     host.select({ kind: "one", repo: "me/site" });
     await tick();
@@ -209,7 +226,9 @@ describe("service repos", () => {
 
   it("refuse un nom de dépôt invalide sans appeler l'hôte", async () => {
     const { cadence, host } = connectMock({ repos: {} });
-    await expect(cadence.repos.follow("pas un dépôt")).rejects.toMatchObject({ code: "invalid_params" });
+    await expect(cadence.repos.follow("pas un dépôt")).rejects.toMatchObject({
+      code: "invalid_params",
+    });
     expect(host.requests.some((r) => r.method === "repos.follow")).toBe(false);
   });
 
@@ -217,8 +236,13 @@ describe("service repos", () => {
     const { cadence, host } = connectMock({
       repos: { repos: ["me/app"], checkout: (repo, task) => `/data/repos/${repo}/wt/${task}` },
     });
-    expect(await cadence.repos.checkout("me/app", { task: "issue-42" })).toBe("/data/repos/me/app/wt/issue-42");
-    expect(host.requests.at(-1)).toEqual({ method: "repos.checkout", params: { repo: "me/app", task: "issue-42" } });
+    expect(await cadence.repos.checkout("me/app", { task: "issue-42" })).toBe(
+      "/data/repos/me/app/wt/issue-42",
+    );
+    expect(host.requests.at(-1)).toEqual({
+      method: "repos.checkout",
+      params: { repo: "me/app", task: "issue-42" },
+    });
     await expect(cadence.repos.checkout("me/autre")).rejects.toMatchObject({ code: "not_found" });
   });
 
@@ -237,9 +261,21 @@ describe("outils externes", () => {
         node: {},
       },
     });
-    expect(await cadence.tools.status("git")).toEqual({ installed: true, version: "2.45.1", authenticated: null });
-    expect(await cadence.tools.status("gh")).toEqual({ installed: true, version: "2.60.0", authenticated: false });
-    expect(await cadence.tools.status("node")).toEqual({ installed: false, version: null, authenticated: null });
+    expect(await cadence.tools.status("git")).toEqual({
+      installed: true,
+      version: "2.45.1",
+      authenticated: null,
+    });
+    expect(await cadence.tools.status("gh")).toEqual({
+      installed: true,
+      version: "2.60.0",
+      authenticated: false,
+    });
+    expect(await cadence.tools.status("node")).toEqual({
+      installed: false,
+      version: null,
+      authenticated: null,
+    });
     expect(host.requests.at(-1)).toEqual({ method: "tools.status", params: { tool: "node" } });
   });
 
@@ -253,20 +289,38 @@ describe("outils externes", () => {
       },
     });
     // Déjà prêt : rien à faire.
-    expect(await cadence.tools.ensure("git")).toEqual({ installed: true, version: "2.45.1", authenticated: null });
+    expect(await cadence.tools.ensure("git")).toEqual({
+      installed: true,
+      version: "2.45.1",
+      authenticated: null,
+    });
     // Installé mais non connecté : « Se connecter ».
-    expect(await cadence.tools.ensure("gh")).toMatchObject({ installed: true, authenticated: true });
+    expect(await cadence.tools.ensure("gh")).toMatchObject({
+      installed: true,
+      authenticated: true,
+    });
     // Absent : « Installer ».
-    expect(await cadence.tools.ensure("node")).toMatchObject({ installed: true, authenticated: null });
+    expect(await cadence.tools.ensure("node")).toMatchObject({
+      installed: true,
+      authenticated: null,
+    });
     expect(host.externalTools.node?.installed).toBe(true);
     // L'utilisateur ignore : état inchangé, pas d'erreur.
-    expect(await cadence.tools.ensure("codex")).toEqual({ installed: false, version: null, authenticated: null });
+    expect(await cadence.tools.ensure("codex")).toEqual({
+      installed: false,
+      version: null,
+      authenticated: null,
+    });
   });
 
   it("suit une nouvelle détection", async () => {
     const { cadence, host } = connectMock({ externalTools: { claude: {} } });
     host.setExternalTool("claude", { installed: true, version: "2.1.0", authenticated: true });
-    expect(await cadence.tools.status("claude")).toEqual({ installed: true, version: "2.1.0", authenticated: true });
+    expect(await cadence.tools.status("claude")).toEqual({
+      installed: true,
+      version: "2.1.0",
+      authenticated: true,
+    });
   });
 
   it("refuse un outil non déclaré, inconnu ou mal nommé", async () => {
@@ -274,7 +328,9 @@ describe("outils externes", () => {
     await expect(cadence.tools.status("gh")).rejects.toMatchObject({ code: "denied" });
     await expect(cadence.tools.ensure("docker")).rejects.toMatchObject({ code: "not_found" });
     await expect(cadence.tools.status("Git CLI")).rejects.toMatchObject({ code: "invalid_params" });
-    expect(host.requests.some((r) => (r.params as { tool?: string }).tool === "Git CLI")).toBe(false);
+    expect(host.requests.some((r) => (r.params as { tool?: string }).tool === "Git CLI")).toBe(
+      false,
+    );
   });
 });
 
@@ -286,7 +342,9 @@ describe("conversations", () => {
     const { cadence, host } = connectMock({
       conversations: {
         modes: { "implementer-issue": "background" },
-        conversations: [{ id: "c-libre", title: "Question libre", updatedAt: "2026-10-01T09:00:00Z" }],
+        conversations: [
+          { id: "c-libre", title: "Question libre", updatedAt: "2026-10-01T09:00:00Z" },
+        ],
       },
     });
     await cadence.ready();
@@ -294,7 +352,12 @@ describe("conversations", () => {
     const off = cadence.conversations.onChange((c) => changes.push(c));
 
     await cadence.runAction("developper-sprint", { repo: "me/app", group: sprint });
-    await cadence.runAction("implementer-issue", { type: "issue", repo: "me/app", issue: 42, group: sprint });
+    await cadence.runAction("implementer-issue", {
+      type: "issue",
+      repo: "me/app",
+      issue: 42,
+      group: sprint,
+    });
     await cadence.runAction("completer-issue", { type: "issue", repo: "me/app", issue: 7 });
     await tick();
 
@@ -321,13 +384,20 @@ describe("conversations", () => {
     host.setConversationState(implement.id, "idle");
     await tick();
     expect(changes).toHaveLength(4);
-    expect(changes.at(-1)).toEqual({ id: implement.id, group: sprint, state: "waiting-approval", waiting: "approval" });
+    expect(changes.at(-1)).toEqual({
+      id: implement.id,
+      group: sprint,
+      state: "waiting-approval",
+      waiting: "approval",
+    });
     expect(changes.find((c) => !c.group)?.state).toBe("running");
   });
 
   it("distingue une réponse attendue d'un accord attendu (waiting)", async () => {
     const { cadence, host } = connectMock({
-      conversations: { conversations: [{ id: "c-q", title: "Développer le sprint", state: "running" }] },
+      conversations: {
+        conversations: [{ id: "c-q", title: "Développer le sprint", state: "running" }],
+      },
     });
     await cadence.ready();
     const changes: ConversationChange[] = [];
@@ -336,7 +406,10 @@ describe("conversations", () => {
     host.setConversationState("c-q", "waiting-approval", "reply");
     await tick();
     expect(changes.at(-1)).toEqual({ id: "c-q", state: "waiting-approval", waiting: "reply" });
-    expect((await cadence.conversations.list())[0]).toMatchObject({ state: "waiting-approval", waiting: "reply" });
+    expect((await cadence.conversations.list())[0]).toMatchObject({
+      state: "waiting-approval",
+      waiting: "reply",
+    });
 
     host.setConversationState("c-q", "waiting-approval");
     await tick();
@@ -351,7 +424,10 @@ describe("conversations", () => {
 
   it("un groupe non caché reste dans le chat global", async () => {
     const { cadence } = connectMock();
-    await cadence.runAction("relire-valider", { type: "review", group: { ...sprint, hidden: false } });
+    await cadence.runAction("relire-valider", {
+      type: "review",
+      group: { ...sprint, hidden: false },
+    });
     expect((await cadence.conversations.list()).map((c) => c.group)).toEqual([sprint]);
   });
 
@@ -367,7 +443,9 @@ describe("conversations", () => {
               { role: "user", text: "Développe #42", at: "2026-10-20T08:00:00Z" },
               { role: "assistant", text: "PR #51 ouverte.", at: "2026-10-20T08:20:00Z" },
             ],
-            tools: [{ name: "gestion-projet__create_pull_request", ok: true, at: "2026-10-20T08:19:00Z" }],
+            tools: [
+              { name: "gestion-projet__create_pull_request", ok: true, at: "2026-10-20T08:19:00Z" },
+            ],
             usage: { inputTokens: 1200, outputTokens: 300 },
           },
         ],
@@ -376,18 +454,24 @@ describe("conversations", () => {
     const detail = await cadence.conversations.get("c1");
     expect(detail.info).toMatchObject({ id: "c1", turns: 2, group: sprint });
     expect(detail.messages[1]?.text).toBe("PR #51 ouverte.");
-    expect(detail.tools).toEqual([{ name: "gestion-projet__create_pull_request", ok: true, at: "2026-10-20T08:19:00Z" }]);
+    expect(detail.tools).toEqual([
+      { name: "gestion-projet__create_pull_request", ok: true, at: "2026-10-20T08:19:00Z" },
+    ]);
     expect(detail.usage).toEqual({ inputTokens: 1200, outputTokens: 300 });
     await cadence.conversations.open("c1");
     expect(host.opened).toEqual(["c1"]);
     expect(host.requests.at(-1)).toEqual({ method: "conversations.open", params: { id: "c1" } });
     await expect(cadence.conversations.get("absente")).rejects.toMatchObject({ code: "not_found" });
-    await expect(cadence.conversations.open("absente")).rejects.toMatchObject({ code: "not_found" });
+    await expect(cadence.conversations.open("absente")).rejects.toMatchObject({
+      code: "not_found",
+    });
   });
 
   it("refuse un groupe mal formé", async () => {
     const { cadence, host } = connectMock();
-    await expect(cadence.conversations.list({ group: "sprint 3" })).rejects.toMatchObject({ code: "invalid_params" });
+    await expect(cadence.conversations.list({ group: "sprint 3" })).rejects.toMatchObject({
+      code: "invalid_params",
+    });
     await expect(cadence.conversations.list({ group: "x".repeat(121) })).rejects.toMatchObject({
       code: "invalid_params",
     });
@@ -397,7 +481,9 @@ describe("conversations", () => {
     await expect(
       cadence.runAction("developper-sprint", { group: { id: "sprint 3", label: "Sprint 3" } }),
     ).rejects.toMatchObject({ code: "invalid_params" });
-    await expect(cadence.runAction("developper-sprint", { group: { id: "sprint:3" } })).rejects.toMatchObject({
+    await expect(
+      cadence.runAction("developper-sprint", { group: { id: "sprint:3" } }),
+    ).rejects.toMatchObject({
       code: "invalid_params",
     });
     expect(host.conversations).toEqual([]);
@@ -408,6 +494,22 @@ describe("toolValue", () => {
   it("décode le JSON textuel et signale isError", () => {
     expect(toolValue({ content: [{ type: "text", text: '{"a":1}' }] })).toEqual({ a: 1 });
     expect(toolValue({ content: [] })).toBeNull();
-    expect(() => toolValue({ content: [{ type: "text", text: "non" }], isError: true })).toThrow(CadenceError);
+    expect(() => toolValue({ content: [{ type: "text", text: "non" }], isError: true })).toThrow(
+      CadenceError,
+    );
+  });
+});
+
+describe("images collées", () => {
+  it("joint les images à une action et refuse ce qui n'en est pas", async () => {
+    const { pastedImages, pastedImage } = await import("./images");
+    const png = new File([new Uint8Array([1, 2, 3])], "capture.png", { type: "image/png" });
+    const pdf = new File(["x"], "cours.pdf", { type: "application/pdf" });
+    const data = { files: [png, pdf], items: [] } as unknown as DataTransfer;
+    const images = await pastedImages(data);
+    expect(images).toEqual([{ name: "capture.png", mime: "image/png", data: "AQID" }]);
+    expect(await pastedImages(null)).toEqual([]);
+    const big = { size: 21 * 1024 * 1024, name: "big.png", type: "image/png" } as File;
+    await expect(pastedImage(big)).rejects.toThrow("20 Mo");
   });
 });

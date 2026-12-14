@@ -27,18 +27,7 @@ Présentation : [README](../README.md). Utilisation de l'app elle-même :
 - **Installer une archive** : un plugin reçu sous forme de `.zip` s'installe avec « Installer une
   archive… », en haut du catalogue.
 
-> **Linux** : Gestion de projet et Documents ne sont pas encore publiés pour Linux, et le catalogue
-> les marque « Incompatible ». En attendant, construisez-les depuis ce dépôt (Node 20+, pnpm,
-> Rust) :
->
-> ```bash
-> pnpm install && pnpm build && cargo build --release
-> mkdir -p bins/linux-x86_64 && cp target/release/cadence-gestion-projet target/release/cadence-documents bins/linux-x86_64/
-> pnpm package gestion-projet --bins bins --allow-missing-targets
-> pnpm package documents --bins bins --allow-missing-targets
-> ```
->
-> puis installez les archives de `out/` avec « Installer une archive… ».
+> Les plugins sont publiés pour Windows seulement, comme Cadence.
 
 ## 2. Gestion de projet
 
@@ -63,10 +52,12 @@ rail.
 | **Sprint en cours** | « Démarrer le projet » (durée et capacité des sprints), tableau des tâches par état, burndown, tâches à relire, conversations du sprint |
 | **Issues**          | table groupée par catégorie, état, version ou priorité ; modification en ligne ; « Nouvelle issue », « Depuis un document »             |
 | **Catégories**      | domaines et catégories qui rangent les issues                                                                                           |
-| **Roadmap**         | jalons, avancement et date de fin estimée, « Proposer des issues »                                                                      |
+| **Réunions**        | réunions passées et à venir, compte-rendu (notes, décisions, actions avec responsable et échéance), actions ouvertes, « Rédiger avec l'IA » |
+| **Roadmap**         | Gantt des projets (jours, semaines, mois), avancement, détail : issues et assignés                                                      |
 | **Planning**        | diagramme de Gantt libre (phases, personnes, dépendances), « Planifier avec l'IA »                                                      |
 | **Versions**        | versions ouvertes et livrées, notes de version, « Préparer la release »                                                                 |
-| **Architecture**    | services et couches du projet, « Adapter le code à l'architecture »                                                                     |
+| **Architecture fonctionnelle** | carte des blocs fonctionnels et de leurs flux ; dans un bloc : user stories MoSCoW, pages et navigation par rôle, matrice des droits, données ; « Générer la maquette avec l'IA », « Proposer les issues avec l'IA » |
+| **Architecture technique** | canvas des services et de leurs technos, arborescence cible, « Adapter le code »                                                        |
 | **Artefacts**       | études, docs et designs HTML de Claude rangés par service, visionneuse, « Créer des issues depuis cet artefact », « Créer un design »   |
 | **Pull requests**   | PR ouvertes et fermées, CI, revues, « Relire les PR »                                                                                   |
 
@@ -96,6 +87,14 @@ chat, d'autres travaillent en fond.
   l'issue. Une PR dont la CI est rouge n'est jamais fusionnée.
 - **Proposer des issues** (Roadmap), **Planifier avec l'IA** (Planning), **Préparer la release**
   (Versions), **Créer des issues depuis un document** ou **depuis un artefact**.
+- **Rédiger avec l'IA** (fiche d'une réunion) et **Compte-rendu depuis des notes** (Réunions) :
+  l'IA tire des notes brutes ou d'une transcription le compte-rendu (notes, décisions, actions avec
+  responsable et échéance), vous le montre et ne l'enregistre qu'**après votre accord**.
+- **Rédiger avec l'IA**, **Générer la maquette avec l'IA** et **Proposer les issues avec l'IA**
+  (Architecture fonctionnelle) : l'IA complète blocs, user stories, pages et droits à partir des
+  documents du projet, dessine la maquette cliquable d'une page (rangée dans les Artefacts), ou
+  propose issues, estimations et jalons pour les fonctionnalités ; rien n'est enregistré ni créé
+  **sans votre accord**, et chaque issue créée reste liée à sa fonctionnalité.
 
 L'IA ne pousse jamais sur la branche par défaut ; les pull requests et les releases sont créées en
 brouillon. Les conversations lancées depuis un sprint se retrouvent dans « Conversations du

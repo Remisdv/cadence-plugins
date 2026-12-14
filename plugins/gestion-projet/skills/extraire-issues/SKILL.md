@@ -68,6 +68,9 @@ Chaque outil du plugin prend le dépôt en paramètre `repo` (`owner/name`) : pa
 | `gestion-projet__docs_list` | documents du projet rangés dans le dépôt (cahier des charges, sujet, fiches de mission, données attendues, comptes-rendus…) : arborescence |
 | `gestion-projet__docs_search` | chercher un mot ou une exigence dans le texte de tous ces documents (chemin, page, extrait) |
 | `gestion-projet__docs_read` | lire un document page par page (PDF, Word, PowerPoint, Markdown, CSV, Excel ; `page`, puis `next_page`) |
+| `gestion-projet__list_reunions` | réunions et comptes-rendus : décisions prises, actions (qui fait quoi, pour quand), réunions à venir ; `get_reunion` pour les notes complètes. Une décision de réunion fait foi comme un document |
+| `gestion-projet__fonctionnel_get` | architecture fonctionnelle (`architecture/FONCTIONNEL.md`) : blocs, rôles, pages, user stories MoSCoW avec critères d'acceptation et droits par rôle, entités ; `issues` des fonctionnalités : la fonctionnalité qu'une issue réalise |
+| `gestion-projet__fonctionnel_link` | après création et accord : lier les issues créées à leur fonctionnalité (`feature`, `add_issues`) |
 
 Tu tournes dans un dossier neutre de Cadence, pas dans le dépôt : obtiens le worktree avec
 `cadence__repo_checkout` et lis le code à partir du chemin renvoyé. Ne modifie aucun fichier du

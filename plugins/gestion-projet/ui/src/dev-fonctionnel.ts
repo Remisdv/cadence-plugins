@@ -1,0 +1,455 @@
+/**
+ * Architecture fonctionnelle simulée pour `pnpm dev` (hors de Cadence) : une plateforme de
+ * commande en ligne d'un grossiste (espace client, back-office, API, stockage, ingestion), quatre
+ * rôles, des pages, des fonctionnalités MoSCoW liées à des issues du dépôt simulé, des entités et
+ * des flux. `?view=fonctionnel` ouvre la page ; `&vide` (ou l'autre dépôt) : pas encore de document
+ * (état vide).
+ */
+import type { Fonctionnel, FFeature, LinkedIssue, TechService } from "./fonctionnel";
+
+const REPO = "RemiSDV/cadence";
+
+type Args = Record<string, unknown>;
+
+const feature = (
+  id: string,
+  title: string,
+  role: string | null,
+  want: string,
+  benefit: string,
+  priority: FFeature["priority"],
+  more: Partial<FFeature> = {},
+): FFeature => ({
+  id,
+  title,
+  role,
+  want,
+  benefit,
+  priority,
+  criteria: [],
+  pages: [],
+  access: role ? { [role]: "ecriture" } : {},
+  issues: [],
+  ...more,
+});
+
+function seed(): Fonctionnel {
+  return {
+    version: 1,
+    roles: [
+      {
+        id: "client",
+        name: "Client professionnel",
+        description:
+          "Restaurateur ou commerçant : commande, suit ses livraisons, paie ses factures.",
+      },
+      {
+        id: "commercial",
+        name: "Commercial",
+        description: "Suit son portefeuille de clients et négocie leurs grilles tarifaires.",
+      },
+      {
+        id: "operateur",
+        name: "Opérateur logistique",
+        description: "Prépare les commandes à l'entrepôt et les remet au transporteur.",
+      },
+      {
+        id: "admin",
+        name: "Administrateur",
+        description: "Gère les comptes, le catalogue et les réglages du service.",
+      },
+    ],
+    blocks: [
+      {
+        id: "espace-client",
+        name: "Front espace client",
+        description:
+          "Le site où les clients professionnels commandent et suivent leurs livraisons.",
+        color: "#3b82f6",
+        services: ["web"],
+        x: 0,
+        y: 0,
+        pages: [
+          {
+            id: "ec-connexion",
+            name: "Connexion",
+            description: "Identifiant, mot de passe, mot de passe oublié.",
+            roles: ["client", "commercial"],
+            links: ["ec-catalogue"],
+          },
+          {
+            id: "ec-catalogue",
+            name: "Catalogue",
+            description: "Produits par rayon, prix du client, stock disponible, ajout au panier.",
+            roles: ["client", "commercial"],
+            links: ["ec-panier", "ec-commandes"],
+          },
+          {
+            id: "ec-panier",
+            name: "Panier",
+            description: "Lignes, quantités, créneau de livraison, validation.",
+            roles: ["client"],
+            links: ["ec-commandes", "ec-catalogue"],
+          },
+          {
+            id: "ec-commandes",
+            name: "Mes commandes",
+            description: "Commandes en cours et passées, statut, date de livraison, factures.",
+            roles: ["client", "commercial"],
+            links: ["ec-catalogue", "ec-compte"],
+            maquette: "ecrans-du-front",
+          },
+          {
+            id: "ec-compte",
+            name: "Mon compte",
+            description: "Coordonnées, adresses de livraison, utilisateurs de l'établissement.",
+            roles: ["client"],
+            links: ["ec-commandes"],
+          },
+        ],
+        features: [
+          feature(
+            "ec-commander",
+            "Passer une commande",
+            "client",
+            "commander les produits du catalogue à mes prix négociés",
+            "me réapprovisionner sans appeler mon commercial",
+            "must",
+            {
+              criteria: [
+                "Prix de la grille du client affichés",
+                "Stock disponible visible avant validation",
+                "Mail de confirmation envoyé",
+              ],
+              pages: ["ec-catalogue", "ec-panier"],
+              access: { client: "ecriture", commercial: "lecture" },
+              issues: [157],
+            },
+          ),
+          feature(
+            "ec-suivre",
+            "Suivre mes commandes",
+            "client",
+            "voir l'état de chaque commande et sa date de livraison",
+            "prévenir mon équipe en cuisine",
+            "must",
+            {
+              criteria: ["Statut mis à jour à chaque étape", "Date de livraison prévue affichée"],
+              pages: ["ec-commandes"],
+              access: { client: "lecture", commercial: "lecture", admin: "lecture" },
+              issues: [149, 156],
+            },
+          ),
+          feature(
+            "ec-factures",
+            "Télécharger mes factures",
+            "client",
+            "télécharger mes factures en PDF",
+            "les transmettre à mon comptable",
+            "should",
+            {
+              pages: ["ec-commandes", "ec-compte"],
+              access: { client: "lecture", admin: "lecture" },
+            },
+          ),
+          feature(
+            "ec-recommander",
+            "Recommander en un clic",
+            "client",
+            "reprendre une commande passée",
+            "gagner du temps sur mes commandes habituelles",
+            "could",
+            { pages: ["ec-commandes"] },
+          ),
+          feature(
+            "ec-sso",
+            "Se connecter avec le compte de l'entreprise",
+            "client",
+            "me connecter avec mon compte Microsoft",
+            "ne pas retenir un mot de passe de plus",
+            "wont",
+            { pages: ["ec-connexion"] },
+          ),
+        ],
+        entities: [
+          {
+            name: "Commande",
+            fields: ["numéro", "date", "statut", "montant HT", "adresse de livraison"],
+            description: "Ce que le client a commandé, une ligne par produit.",
+          },
+          { name: "Panier", fields: ["lignes", "créneau", "total HT"], description: "" },
+        ],
+      },
+      {
+        id: "back-office",
+        name: "Back-office",
+        description: "L'outil interne : préparation, clients, grilles tarifaires et catalogue.",
+        color: "#a855f7",
+        services: ["web"],
+        x: 0,
+        y: 340,
+        pages: [
+          {
+            id: "bo-tableau",
+            name: "Tableau de bord",
+            description: "Commandes du jour, ruptures, chiffre d'affaires.",
+            roles: ["admin", "commercial", "operateur"],
+            links: ["bo-commandes", "bo-clients"],
+          },
+          {
+            id: "bo-commandes",
+            name: "Commandes",
+            description: "Toutes les commandes, filtres par statut et par client.",
+            roles: ["admin", "commercial", "operateur"],
+            links: ["bo-preparation"],
+          },
+          {
+            id: "bo-preparation",
+            name: "Préparation",
+            description: "Liste de préparation, colisage, bon de transport.",
+            roles: ["operateur"],
+            links: ["bo-commandes"],
+          },
+          {
+            id: "bo-clients",
+            name: "Clients et grilles tarifaires",
+            description: "Fiches clients, remises négociées, utilisateurs.",
+            roles: ["admin", "commercial"],
+            links: [],
+          },
+        ],
+        features: [
+          feature(
+            "bo-preparer",
+            "Préparer et expédier une commande",
+            "operateur",
+            "préparer les commandes du jour dans l'ordre des tournées",
+            "remettre les colis à l'heure au transporteur",
+            "must",
+            {
+              criteria: ["Bon de préparation imprimable", "Statut « expédiée » envoyé au client"],
+              pages: ["bo-commandes", "bo-preparation"],
+              access: { operateur: "ecriture", admin: "lecture" },
+              issues: [163],
+            },
+          ),
+          feature(
+            "bo-grilles",
+            "Gérer les grilles tarifaires",
+            "commercial",
+            "fixer les remises de chaque client",
+            "appliquer ce que j'ai négocié",
+            "must",
+            {
+              pages: ["bo-clients"],
+              access: { commercial: "ecriture", admin: "ecriture" },
+            },
+          ),
+          feature(
+            "bo-comptes",
+            "Gérer les comptes clients",
+            "admin",
+            "créer, suspendre et rattacher les comptes clients",
+            "contrôler qui commande",
+            "should",
+            { pages: ["bo-clients"], access: { admin: "ecriture", commercial: "lecture" } },
+          ),
+          feature(
+            "bo-kpi",
+            "Suivre le chiffre du jour",
+            "admin",
+            "voir le chiffre d'affaires et les ruptures du jour",
+            "réagir avant la fin de journée",
+            "could",
+            { pages: ["bo-tableau"], access: { admin: "lecture", commercial: "lecture" } },
+          ),
+        ],
+        entities: [
+          {
+            name: "Préparation",
+            fields: ["commande", "préparateur", "colis", "transporteur"],
+            description: "",
+          },
+          { name: "Grille tarifaire", fields: ["client", "remise", "validité"], description: "" },
+        ],
+      },
+      {
+        id: "api",
+        name: "API",
+        description: "Règles métier, droits et calcul des prix pour les deux fronts.",
+        color: "#d97757",
+        services: ["api"],
+        x: 470,
+        y: 170,
+        pages: [],
+        features: [
+          feature("api-auth", "Authentifier et contrôler les droits", null, "", "", "must", {
+            criteria: ["Session de 8 h", "Droits de chaque rôle vérifiés côté serveur"],
+            issues: [158],
+          }),
+          feature("api-prix", "Calculer le prix client", null, "", "", "must", {
+            criteria: ["Remise de la grille appliquée", "Prix arrondi au centime"],
+          }),
+        ],
+        entities: [
+          { name: "Session", fields: ["utilisateur", "rôle", "expiration"], description: "" },
+        ],
+      },
+      {
+        id: "stockage",
+        name: "Stockage des données",
+        description: "Base des commandes, des clients et du catalogue ; factures archivées.",
+        color: "#22a06b",
+        services: ["db"],
+        x: 940,
+        y: 170,
+        pages: [],
+        features: [
+          feature(
+            "st-sauvegarde",
+            "Sauvegarder chaque nuit",
+            "admin",
+            "une sauvegarde chiffrée chaque nuit",
+            "restaurer le service en moins de 4 h",
+            "must",
+          ),
+          feature("st-factures", "Conserver les factures dix ans", null, "", "", "must"),
+        ],
+        entities: [
+          {
+            name: "Produit",
+            fields: ["référence", "libellé", "rayon", "prix de base", "stock"],
+            description: "",
+          },
+          { name: "Client", fields: ["raison sociale", "SIRET", "grille"], description: "" },
+          { name: "Facture", fields: ["numéro", "commande", "PDF"], description: "" },
+        ],
+      },
+      {
+        id: "ingestion",
+        name: "Ingestion de données",
+        description: "Imports réguliers depuis l'ERP du grossiste : catalogue et stocks.",
+        color: "#e5a50a",
+        services: [],
+        x: 940,
+        y: 470,
+        pages: [],
+        features: [
+          feature(
+            "in-catalogue",
+            "Importer le catalogue de l'ERP",
+            "admin",
+            "que le catalogue soit repris de l'ERP chaque nuit",
+            "ne rien ressaisir",
+            "must",
+          ),
+          feature("in-stocks", "Mettre à jour les stocks", null, "", "", "should", {
+            criteria: ["Toutes les 15 minutes", "Lignes invalides rejetées et signalées"],
+          }),
+        ],
+        entities: [
+          {
+            name: "Fichier d'import",
+            fields: ["source", "date", "lignes", "erreurs"],
+            description: "",
+          },
+        ],
+      },
+    ],
+    flows: [
+      {
+        from: "espace-client",
+        to: "api",
+        label: "Commandes et compte",
+        data: ["Commande", "Panier"],
+        both: true,
+      },
+      {
+        from: "back-office",
+        to: "api",
+        label: "Gestion et préparation",
+        data: ["Commande", "Préparation", "Grille tarifaire"],
+        both: true,
+      },
+      {
+        from: "api",
+        to: "stockage",
+        label: "Lecture / écriture",
+        data: ["Commande", "Client", "Produit"],
+        both: true,
+      },
+      {
+        from: "ingestion",
+        to: "stockage",
+        label: "Catalogue et stocks",
+        data: ["Produit"],
+        both: false,
+      },
+    ],
+  };
+}
+
+export function fonctionnelTools(deps: {
+  issue: (n: number) => LinkedIssue | null;
+  services: () => TechService[];
+}) {
+  let doc: Fonctionnel | null = new URLSearchParams(location.search).has("vide") ? null : seed();
+  let version = 1;
+  const sha = () => version.toString(16).padStart(40, "f");
+  const issuesOf = (f: Fonctionnel | null) => {
+    const out: Record<string, LinkedIssue> = {};
+    for (const n of f?.blocks.flatMap((b) => b.features.flatMap((x) => x.issues)) ?? []) {
+      const i = deps.issue(n);
+      if (i) out[String(n)] = i;
+    }
+    return out;
+  };
+  const response = (repo: unknown) => {
+    const mine = repo === REPO;
+    const f = mine ? doc : null;
+    return {
+      repo,
+      branch: "main",
+      path: "architecture/fonctionnel.json",
+      markdown_path: "architecture/FONCTIONNEL.md",
+      url: `https://github.com/${String(repo)}/blob/main/architecture/FONCTIONNEL.md`,
+      exists: f !== null,
+      sha: f ? sha() : null,
+      fonctionnel: f,
+      issues: issuesOf(f),
+      services: mine ? deps.services() : [],
+    };
+  };
+  return {
+    fonctionnel_get: ({ repo }: Args) => response(repo),
+    fonctionnel_save: ({ repo, sha: given, fonctionnel }: Args) => {
+      if (repo !== REPO) throw new Error("Dépôt de démonstration en lecture seule.");
+      if (doc && given !== sha())
+        throw new Error(
+          "L'architecture fonctionnelle a été modifiée entre-temps (par un coéquipier ou une IA) : relisez-la avec fonctionnel_get, refaites vos changements sur cette version, puis enregistrez avec son sha.",
+        );
+      const next = fonctionnel as Fonctionnel;
+      for (const fl of next.flows)
+        if (!next.blocks.some((b) => b.id === fl.to) || !next.blocks.some((b) => b.id === fl.from))
+          throw new Error(`Flux ${fl.from} → ${fl.to} : bloc inexistant.`);
+      const created = doc === null;
+      doc = structuredClone(next);
+      version++;
+      return { repo, branch: "main", sha: sha(), created, fonctionnel: doc };
+    },
+    fonctionnel_link: ({ repo, feature: fid, add_issues, remove_issues, page, maquette }: Args) => {
+      if (!doc) throw new Error("Pas encore d'architecture fonctionnelle.");
+      for (const b of doc.blocks) {
+        for (const x of b.features)
+          if (x.id === fid) {
+            x.issues = [...new Set([...x.issues, ...((add_issues as number[]) ?? [])])]
+              .filter((n) => !((remove_issues as number[]) ?? []).includes(n))
+              .sort((p, q) => p - q);
+          }
+        for (const p of b.pages) if (p.id === page) p.maquette = (maquette as string) || null;
+      }
+      version++;
+      return { repo, sha: sha() };
+    },
+  };
+}

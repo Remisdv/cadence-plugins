@@ -5,7 +5,7 @@
  * un tour d'IA ne sert plus à réclamer le document.
  */
 import { useId, useState } from "react";
-import { cadence, isCadenceError } from "@cadence/plugin-sdk";
+import { cadence, isCadenceError, pastedImage } from "@cadence/plugin-sdk";
 import {
   Badge,
   Button,
@@ -16,8 +16,10 @@ import {
   DialogHeader,
   Field,
   Icon,
+  PastedImages,
   Select,
   Textarea,
+  usePastedImages,
 } from "@cadence/ui";
 import { documentContext, fileName } from "../issues";
 
@@ -36,7 +38,10 @@ export function DocumentDialog({
   const [files, setFiles] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const context = repo ? documentContext(repo, { text, files }) : null;
+  const pasted = usePastedImages();
+  // Images seules (capture d'une maquette, d'un tableau…) : le texte renvoie à elles.
+  const body = text.trim() || (pasted.images.length > 0 ? "Voir les images jointes." : "");
+  const context = repo ? documentContext(repo, { text: body, files }) : null;
 
   const pick = async () => {
     try {
@@ -55,7 +60,8 @@ export function DocumentDialog({
     setBusy(true);
     setError(null);
     try {
-      await cadence.runAction("extraire-issues", context);
+      const images = await Promise.all(pasted.files.map(pastedImage));
+      await cadence.runAction("extraire-issues", context, { images });
       onClose();
     } catch (e) {
       setError(isCadenceError(e) ? e.message : String(e));
@@ -130,8 +136,10 @@ export function DocumentDialog({
             rows={8}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Décrivez la fonctionnalité ou collez le document ici."
+            {...pasted.bind}
+            placeholder="Décrivez la fonctionnalité ou collez le document ici (texte ou images)."
           />
+          <PastedImages images={pasted.images} onRemove={pasted.remove} className="mt-1.5" />
         </Field>
         {error && <Callout tone="danger">{error}</Callout>}
       </DialogBody>
@@ -139,7 +147,7 @@ export function DocumentDialog({
         <span className="text-caption text-tx3">
           {context
             ? "Une conversation s'ouvre avec ce document."
-            : "Ajoutez un fichier ou un texte."}
+            : "Ajoutez un fichier, un texte ou une image."}
         </span>
         <div className="grow" />
         <Button variant="ghost" onClick={onClose}>

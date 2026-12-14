@@ -240,7 +240,7 @@ export function RulesArea({
   );
 }
 
-function Colors({
+export function Colors({
   value,
   onChange,
 }: {

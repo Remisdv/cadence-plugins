@@ -15,6 +15,7 @@ import {
   type Method,
   type NotifyKind,
   type ParamsOf,
+  type PastedImage,
   type PickFilesOptions,
   type PluginInfo,
   type RepoInfo,
@@ -47,6 +48,12 @@ export interface CallOptions {
   signal?: AbortSignal;
 }
 
+/** Options de `runAction`. */
+export interface RunActionOptions {
+  /** Images collées ou glissées dans l'écran, jointes à la conversation de l'action. */
+  images?: PastedImage[];
+}
+
 export interface CadenceOptions {
   /** Délai de la poignée de main (5 s par défaut). */
   helloTimeoutMs?: number;
@@ -75,11 +82,22 @@ export interface Cadence {
    * Renvoie `structuredContent`, sinon le texte (JSON décodé s'il l'est) ; rejette avec
    * `tool_error` si l'outil répond par une erreur.
    */
-  call<T = unknown>(tool: string, args?: Record<string, unknown>, options?: CallOptions): Promise<T>;
+  call<T = unknown>(
+    tool: string,
+    args?: Record<string, unknown>,
+    options?: CallOptions,
+  ): Promise<T>;
   /** Résultat MCP brut, sans normalisation. */
-  callRaw(tool: string, args?: Record<string, unknown>, options?: CallOptions): Promise<ToolCallResult>;
-  /** Déclenche une action du manifeste (chat ou fond) ; renvoie l'identifiant d'exécution. */
-  runAction(actionId: string, context?: unknown): Promise<string>;
+  callRaw(
+    tool: string,
+    args?: Record<string, unknown>,
+    options?: CallOptions,
+  ): Promise<ToolCallResult>;
+  /**
+   * Déclenche une action du manifeste (chat ou fond) ; renvoie l'identifiant d'exécution.
+   * `images` : images collées dans l'écran (voir `pastedImages`), jointes à la conversation.
+   */
+  runAction(actionId: string, context?: unknown, options?: RunActionOptions): Promise<string>;
   /** Suit une exécution de fond ; la dernière mise à jour connue est rejouée tout de suite. */
   onRun(runId: string, listener: (update: RunUpdate) => void): Unsubscribe;
   /** Notifications du backend (`notifications/cadence/event`) ; `"*"` les reçoit toutes. */
@@ -296,21 +314,35 @@ export function createCadence(port: Port, options: CadenceOptions = {}): Cadence
           () =>
             fail(
               method === "hello"
-                ? new CadenceError("not_connected", "Cadence ne répond pas : écran ouvert hors de l'app ?")
+                ? new CadenceError(
+                    "not_connected",
+                    "Cadence ne répond pas : écran ouvert hors de l'app ?",
+                  )
                 : new CadenceError("timeout", `Pas de réponse de Cadence à « ${method} ».`),
             ),
           timeoutMs,
         );
       }
       signal?.addEventListener("abort", onAbort, { once: true });
-      const message: RequestMessage<M> = { channel: CHANNEL, api: API_VERSION, kind: "request", id, method, params };
+      const message: RequestMessage<M> = {
+        channel: CHANNEL,
+        api: API_VERSION,
+        kind: "request",
+        id,
+        method,
+        params,
+      };
       port.post(message);
     });
   }
 
   let helloPromise: Promise<HelloResult> | null = null;
   const ready = (): Promise<HelloResult> => {
-    helloPromise ??= send("hello", { api: API_VERSION, sdk: SDK_VERSION }, { timeoutMs: helloTimeout }).then(
+    helloPromise ??= send(
+      "hello",
+      { api: API_VERSION, sdk: SDK_VERSION },
+      { timeoutMs: helloTimeout },
+    ).then(
       (result) => {
         if (result.api !== API_VERSION) {
           throw new CadenceError(
@@ -350,13 +382,20 @@ export function createCadence(port: Port, options: CadenceOptions = {}): Cadence
     const repo = typeof fullName === "string" ? fullName.trim() : "";
     return REPO_FULL_NAME.test(repo)
       ? Promise.resolve(repo)
-      : Promise.reject(new CadenceError("invalid_params", `Dépôt invalide : « ${String(fullName)} » (attendu owner/name).`));
+      : Promise.reject(
+          new CadenceError(
+            "invalid_params",
+            `Dépôt invalide : « ${String(fullName)} » (attendu owner/name).`,
+          ),
+        );
   };
 
   const toolId = (id: string): Promise<string> =>
     typeof id === "string" && EXTERNAL_TOOL_ID.test(id)
       ? Promise.resolve(id)
-      : Promise.reject(new CadenceError("invalid_params", `Outil externe invalide : « ${String(id)} ».`));
+      : Promise.reject(
+          new CadenceError("invalid_params", `Outil externe invalide : « ${String(id)} ».`),
+        );
 
   const groupId = (id: unknown): Promise<string> =>
     typeof id === "string" && GROUP_ID.test(id)
@@ -389,8 +428,13 @@ export function createCadence(port: Port, options: CadenceOptions = {}): Cadence
     async call<T>(tool: string, args?: Record<string, unknown>, opts?: CallOptions) {
       return toolValue(await callRaw(tool, args, opts)) as T;
     },
-    async runAction(actionId, context = null) {
-      const { runId } = await request("action.run", { action: actionId, context });
+    async runAction(actionId, context = null, options = {}) {
+      const images = options.images ?? [];
+      const { runId } = await request("action.run", {
+        action: actionId,
+        context,
+        ...(images.length > 0 ? { images } : {}),
+      });
       return runId;
     },
     onRun(runId, listener) {
@@ -438,7 +482,10 @@ export function createCadence(port: Port, options: CadenceOptions = {}): Cadence
       unfollow: async (fullName) => request("repos.unfollow", { repo: await repoName(fullName) }),
       select: async (fullName) => request("repos.select", { repo: await repoName(fullName) }),
       async checkout(repo, options = {}) {
-        const params = { repo: await repoName(repo), ...(options.task ? { task: options.task } : {}) };
+        const params = {
+          repo: await repoName(repo),
+          ...(options.task ? { task: options.task } : {}),
+        };
         // Un clone peut être long : pas de délai.
         const { path } = await request("repos.checkout", params, { timeoutMs: 0 });
         return path;

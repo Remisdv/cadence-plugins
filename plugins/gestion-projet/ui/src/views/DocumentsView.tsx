@@ -6,7 +6,7 @@
  * décompressé), aperçu des PDF, tableaux (CSV, Excel), images, Markdown et texte. L'IA y pioche
  * d'elle-même (`docs_list`, `docs_read`, `docs_search`) pour rédiger des issues pertinentes.
  */
-import { Component, useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
 import { cadence, isCadenceError } from "@cadence/plugin-sdk";
 import {
   Button,
@@ -59,7 +59,8 @@ type Dialogs =
   | { kind: "delete"; node: DocNode }
   | null;
 
-export function DocumentsView() {
+/** `params.path` (lien d'une fiche de réunion) : document à ouvrir. */
+export function DocumentsView({ params = {} }: { params?: Record<string, string> }) {
   const { repos, repo, ready, error } = useSelection();
   const [tick, setTick] = useState(0);
   const reload = () => setTick((t) => t + 1);
@@ -101,6 +102,13 @@ export function DocumentsView() {
       }
       return next;
     });
+
+  // Document demandé par la route : sélectionné, ses dossiers dépliés.
+  useEffect(() => {
+    if (!params.path) return;
+    setSelected(params.path);
+    expand(parentOf(params.path));
+  }, [params.path]);
 
   const uploadPaths = async () => {
     if (!repo) return;

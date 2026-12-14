@@ -6,10 +6,12 @@ import { ArchitectureView } from "./views/ArchitectureView";
 import { ArtefactsView } from "./views/ArtefactsView";
 import { CategoriesView } from "./views/CategoriesView";
 import { DocumentsView } from "./views/DocumentsView";
+import { FonctionnelView } from "./views/FonctionnelView";
 import { IssuesView } from "./views/IssuesView";
 import { IssueView } from "./views/IssueView";
 import { PlanningView } from "./views/PlanningView";
 import { PullRequestsView } from "./views/PullRequestsView";
+import { ReunionsView } from "./views/ReunionsView";
 import { RoadmapView } from "./views/RoadmapView";
 import { SetupReposView } from "./views/SetupReposView";
 import { SprintView } from "./views/SprintView";
@@ -63,12 +65,17 @@ export function App() {
     case "planning":
       return <PlanningView />;
     case "documents":
-      return <DocumentsView />;
+      return <DocumentsView params={route.params ?? {}} />;
+    case "reunions":
+      return <ReunionsView />;
+    case "fonctionnel":
+      return <FonctionnelView />;
     case "architecture":
       return <ArchitectureView />;
     case "designs":
-      // Vue « Artefacts » (identifiant historique gardé pour les routes enregistrées).
-      return <ArtefactsView />;
+      // Vue « Artefacts » (identifiant historique gardé pour les routes enregistrées) ;
+      // `{ artefact }` ouvre directement un artefact (maquette d'une page fonctionnelle).
+      return <ArtefactsView params={route.params ?? {}} />;
     case "pull-requests":
       return <PullRequestsView />;
     case "setup-depots":

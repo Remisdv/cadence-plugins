@@ -11,11 +11,13 @@ mod docs;
 mod engine;
 #[cfg(test)]
 mod fake_github;
+mod fonctionnel;
 mod github;
 mod model;
 mod planning;
 mod projet;
 mod pulls;
+mod reunions;
 mod server;
 mod sprint;
 

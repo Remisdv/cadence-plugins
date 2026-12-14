@@ -51,11 +51,7 @@ export {
   MenuSeparator,
   MenuTrigger,
 } from "./components/Menu";
-export {
-  ProgressBar,
-  type ProgressBarProps,
-  type ProgressTone,
-} from "./components/ProgressBar";
+export { ProgressBar, type ProgressBarProps, type ProgressTone } from "./components/ProgressBar";
 export {
   RadioCard,
   RadioCardGroup,
@@ -63,6 +59,12 @@ export {
   type RadioCardGroupProps,
   type RadioCardProps,
 } from "./components/RadioCard";
+export {
+  PastedImages,
+  usePastedImages,
+  type PastedFile,
+  type PastedImagesProps,
+} from "./components/PastedImages";
 export { SectionLabel } from "./components/SectionLabel";
 export { Spinner } from "./components/Spinner";
 export { StatusDot, dotTones, type DotTone, type StatusDotProps } from "./components/StatusDot";

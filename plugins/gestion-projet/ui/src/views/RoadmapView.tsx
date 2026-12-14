@@ -312,10 +312,23 @@ function RoadmapGantt({
   onSelect: (id: string) => void;
 }) {
   const dw = dayWidth[zoom];
-  const range = useMemo(() => roadmapRange(plan, zoom), [plan, zoom]);
+  const scroller = useRef<HTMLDivElement>(null);
+  // Largeur disponible : la frise va au moins jusqu'au bord droit de la carte.
+  const [avail, setAvail] = useState(0);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setAvail(el.clientWidth));
+    observer.observe(el);
+    setAvail(el.clientWidth);
+    return () => observer.disconnect();
+  }, []);
+  const range = useMemo(() => {
+    const r = roadmapRange(plan, zoom);
+    return { start: r.start, days: Math.max(r.days, Math.ceil((avail - LABEL) / dw)) };
+  }, [plan, zoom, avail, dw]);
   const width = range.days * dw;
   const x = (iso: string) => daysBetween(range.start, iso) * dw;
-  const scroller = useRef<HTMLDivElement>(null);
   const rows = plan.jalons.length + (plan.unassigned.length > 0 ? 1 : 0);
 
   // Ouvre la vue sur aujourd'hui (au chargement et à chaque changement d'échelle).
@@ -341,7 +354,7 @@ function RoadmapGantt({
               className="sticky left-0 z-30 flex shrink-0 items-end border-r border-line bg-panel px-3 pb-1.5 text-caption text-tx3"
               style={{ width: LABEL }}
             >
-              {plural(plan.jalons.length, "projet")}
+              {plan.jalons.length === 0 ? "Aucun projet" : plural(plan.jalons.length, "projet")}
             </div>
             <div className="relative" style={{ width }}>
               {bands.map((b) => (
@@ -350,7 +363,8 @@ function RoadmapGantt({
                   className="absolute top-0 truncate border-l border-line px-1.5 pt-1 text-tiny font-medium text-tx2"
                   style={{ left: b.offset * dw, width: b.days * dw }}
                 >
-                  {b.label}
+                  {/* Bout de mois trop étroit pour son nom : trait seul. */}
+                  {b.days * dw >= 64 && b.label}
                 </div>
               ))}
               {marks.map((t) => (

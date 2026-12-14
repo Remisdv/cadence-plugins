@@ -185,7 +185,7 @@ export function ArchitectureView() {
     <div className="flex h-full flex-col">
       <PageHeader
         icon="folder"
-        title="Architecture"
+        title="Architecture technique"
         subtitle={
           source && (
             <span className="mono text-caption text-tx3">

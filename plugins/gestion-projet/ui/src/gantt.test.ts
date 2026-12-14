@@ -56,7 +56,9 @@ describe("planning (Gantt)", () => {
     ]);
     expect(ticks("2026-10-26", 10, "day")[6]!.major).toBe(true);
     expect(ticks("2026-10-26", 14, "week").map((t) => t.offset)).toEqual([0, 7]);
-    expect(ticks("2026-10-26", 40, "month").map((t) => t.offset)).toEqual([0, 6, 36]);
+    expect(ticks("2026-10-26", 40, "month").map((t) => t.offset)).toEqual([6, 36]);
+    expect(ticks("2026-10-05", 40, "month").map((t) => t.offset)).toEqual([0, 27]);
+    expect(ganttRange([], "2026-12-14", "month").start).toBe("2026-11-01");
     expect(monthBands("2026-10-26", 10).map((b) => b.days)).toEqual([6, 4]);
   });
 

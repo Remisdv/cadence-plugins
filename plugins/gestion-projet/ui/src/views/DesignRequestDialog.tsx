@@ -5,7 +5,7 @@
  * (`{ type: "demande-design", repo, request, design?, service? }`). Sans demande, rien n'est lancé.
  */
 import { useId, useState } from "react";
-import { cadence, isCadenceError } from "@cadence/plugin-sdk";
+import { cadence, isCadenceError, pastedImage } from "@cadence/plugin-sdk";
 import {
   Button,
   Callout,
@@ -14,9 +14,11 @@ import {
   DialogFooter,
   DialogHeader,
   Field,
+  PastedImages,
   Select,
   Spinner,
   Textarea,
+  usePastedImages,
 } from "@cadence/ui";
 import type { Artefact } from "../artefacts";
 import { designRequestContext, type ArchiService } from "../domain";
@@ -40,14 +42,18 @@ export function DesignRequestDialog({
   const [service, setService] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const context = designRequestContext(repo, request, design || null, service || null);
+  const pasted = usePastedImages();
+  // Images seules : la demande renvoie à elles.
+  const asked = request.trim() || (pasted.images.length > 0 ? "Voir les images jointes." : "");
+  const context = designRequestContext(repo, asked, design || null, service || null);
 
   const launch = async () => {
     if (!context) return;
     setBusy(true);
     setError(null);
     try {
-      await cadence.runAction("creer-design", context);
+      const images = await Promise.all(pasted.files.map(pastedImage));
+      await cadence.runAction("creer-design", context, { images });
       onClose();
     } catch (e) {
       setError(isCadenceError(e) ? e.message : String(e));
@@ -71,10 +77,12 @@ export function DesignRequestDialog({
             autoFocus
             value={request}
             onChange={(e) => setRequest(e.target.value)}
+            {...pasted.bind}
             placeholder={
               "Écrans, parcours, états (vide, chargement, erreur), plateforme :\nex. l'écran de connexion par lien magique, sur mobile"
             }
           />
+          <PastedImages images={pasted.images} onRemove={pasted.remove} className="mt-1.5" />
         </Field>
         {services.length > 0 && (
           <Field label="Service" htmlFor={ids.service} hint="de l'architecture">

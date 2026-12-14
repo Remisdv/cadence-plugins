@@ -417,18 +417,19 @@ describe("archive", () => {
     expect(sha256(buildZip(collectFiles(dir, manifest).files))).toBe(sha256(zip));
   });
 
-  it("exige un binaire par plateforme", () => {
+  it("exige le binaire Windows et n'embarque que lui", () => {
     const dir = fixture();
     const manifest = { ...readManifest(join(dir, "plugin.toml")), server: { bin: "srv" } } as Manifest;
     expect(() => collectFiles(dir, manifest)).toThrow(/binaire srv manquant/);
     const bins = join(dir, "..", "bins");
-    for (const t of ["windows-x86_64", "macos-aarch64", "macos-x86_64", "linux-x86_64"]) {
+    for (const t of ["windows-x86_64", "linux-x86_64"]) {
       mkdirSync(join(bins, t), { recursive: true });
       writeFileSync(join(bins, t, t.startsWith("windows") ? "srv.exe" : "srv"), t);
     }
     const { files } = collectFiles(dir, manifest, { binsDir: bins });
     expect(files.get("bin/windows-x86_64/srv.exe")?.executable).toBe(true);
-    expect(files.has("bin/linux-x86_64/srv")).toBe(true);
+    // Cadence est Windows only : un binaire d'une autre plateforme n'entre pas dans l'archive.
+    expect(files.has("bin/linux-x86_64/srv")).toBe(false);
   });
 });
 
@@ -513,7 +514,7 @@ describe("catalogue", () => {
       ],
       actions: [{ id: "generer-qcm", label: "Générer un QCM", mode: "background" }],
       tools,
-      targets: ["windows-x86_64", "macos-aarch64", "macos-x86_64", "linux-x86_64"],
+      targets: ["windows-x86_64"],
       icon_url: "https://raw.githubusercontent.com/RemiSDV/cadence-plugins/documents-v0.2.0/plugins/documents/icon.svg",
       url: "https://dl/documents-0.2.0.zip",
       size: 4096,
@@ -647,12 +648,13 @@ describe("workflows", () => {
     (job.strategy.matrix.include as { target: string; rust: string }[]).map((t) => ({ id: t.target, rust: t.rust }));
   const expected = TARGETS.map((t) => ({ id: t.id, rust: t.rust }));
 
-  it("construisent les serveurs sur les quatre cibles de l'archive", () => {
+  it("construisent les serveurs de la release pour Windows seulement", () => {
     expect(matrixTargets(workflow("release.yml").yaml.jobs.build)).toEqual(expected);
-    // CI des PR : Linux seulement (minutes GitHub Actions) ; la release garde les quatre cibles.
-    expect(matrixTargets(workflow("ci.yml").yaml.jobs.rust)).toEqual(
-      expected.filter((t) => t.id === "linux-x86_64"),
-    );
+    expect(expected.map((t) => t.id)).toEqual(["windows-x86_64"]);
+    // CI des PR : vérification du code sous Linux (minutes gratuites), sans release.
+    expect(matrixTargets(workflow("ci.yml").yaml.jobs.rust)).toEqual([
+      { id: "linux-x86_64", rust: "x86_64-unknown-linux-gnu" },
+    ]);
     // Suffixe de l'exécutable copié dans bins/<cible>/ : celui que cherche l'assemblage.
     const exe = (workflow("release.yml").yaml.jobs.build.strategy.matrix.include as { target: string; exe: string }[]).map(
       (t) => [t.target, t.exe],

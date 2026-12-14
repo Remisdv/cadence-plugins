@@ -6,6 +6,7 @@ import { createCadence, GROUP_ID, type Cadence, type CadenceOptions } from "./cl
 import { CadenceError } from "./errors";
 import { memoryChannel, type Port } from "./port";
 import {
+  type PastedImage,
   API_VERSION,
   CHANNEL,
   isMessage,
@@ -160,7 +161,10 @@ function actionGroup(context: unknown): { group: ConversationGroup; hidden: bool
   if (raw === undefined || raw === null) return null;
   const g = raw as { id?: unknown; label?: unknown; hidden?: unknown };
   if (typeof g !== "object" || typeof g.id !== "string" || !GROUP_ID.test(g.id)) {
-    throw new CadenceError("invalid_params", "Groupe invalide : id attendu [A-Za-z0-9:/._-]{1,120}.");
+    throw new CadenceError(
+      "invalid_params",
+      "Groupe invalide : id attendu [A-Za-z0-9:/._-]{1,120}.",
+    );
   }
   if (typeof g.label !== "string" || !g.label.trim()) {
     throw new CadenceError("invalid_params", "Groupe sans libellé (label).");
@@ -174,7 +178,14 @@ let conversationSeq = 0;
 export function repoInfo(repo: string | RepoInfo): RepoInfo {
   if (typeof repo !== "string") return repo;
   const [owner = "", name = ""] = repo.split("/");
-  return { fullName: repo, owner, name, defaultBranch: "main", url: `https://github.com/${repo}`, localPath: null };
+  return {
+    fullName: repo,
+    owner,
+    name,
+    defaultBranch: "main",
+    url: `https://github.com/${repo}`,
+    localPath: null,
+  };
 }
 
 let runSeq = 0;
@@ -189,7 +200,8 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
   const reposService = options.repos;
   let repos: RepoInfo[] = (reposService?.repos ?? []).map(repoInfo);
   let selection: RepoSelection =
-    reposService?.selection ?? (repos[0] ? { kind: "one", repo: repos[0].fullName } : { kind: "all" });
+    reposService?.selection ??
+    (repos[0] ? { kind: "one", repo: repos[0].fullName } : { kind: "all" });
 
   const externalTools: Record<string, ExternalToolStatus> = {};
   const ensureOutcome: Record<string, "install" | "dismiss"> = {};
@@ -206,7 +218,10 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
     const status = externalTools[id];
     if (status) return status;
     if (KNOWN_EXTERNAL_TOOLS.includes(id)) {
-      throw new CadenceError("denied", `Outil « ${id} » non déclaré : ajouter [[requires]] tool = "${id}" au manifeste.`);
+      throw new CadenceError(
+        "denied",
+        `Outil « ${id} » non déclaré : ajouter [[requires]] tool = "${id}" au manifeste.`,
+      );
     }
     throw new CadenceError("not_found", `Outil externe inconnu de Cadence : ${id}.`);
   };
@@ -250,12 +265,23 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
   const conversationChanged = (c: StoredConversation) => {
     const { id, group, state, waiting } = c.info;
     queueMicrotask(() =>
-      send("conversations", { id, state, ...(waiting ? { waiting } : {}), ...(group ? { group } : {}) }),
+      send("conversations", {
+        id,
+        state,
+        ...(waiting ? { waiting } : {}),
+        ...(group ? { group } : {}),
+      }),
     );
   };
 
   const send = <T extends Topic>(topic: T, data: Topics[T]) => {
-    const message: EventMessage<T> = { channel: CHANNEL, api: API_VERSION, kind: "event", topic, data };
+    const message: EventMessage<T> = {
+      channel: CHANNEL,
+      api: API_VERSION,
+      kind: "event",
+      topic,
+      data,
+    };
     port.post(message);
   };
 
@@ -271,7 +297,10 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
 
   const requireRepos = (method: string) => {
     if (!reposService) {
-      throw new CadenceError("denied", `${method} : le plugin ne déclare pas services = ["repos"].`);
+      throw new CadenceError(
+        "denied",
+        `${method} : le plugin ne déclare pas services = ["repos"].`,
+      );
     }
   };
 
@@ -286,7 +315,9 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
         try {
           const value = await tool(params.args ?? {});
           const result: ToolCallResult = {
-            content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }],
+            content: [
+              { type: "text", text: typeof value === "string" ? value : JSON.stringify(value) },
+            ],
             structuredContent: typeof value === "string" ? undefined : value,
           };
           return result;
@@ -307,9 +338,18 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
           ...(hasContext ? { context } : {}),
           ...(grouped ?? {}),
         });
+        const images: PastedImage[] = params.images ?? [];
+        if (images.some((i) => !i.mime.startsWith("image/") || !i.data)) {
+          throw new CadenceError(
+            "invalid_params",
+            "Chaque image doit avoir un type « image/… » et un contenu.",
+          );
+        }
         conversationChanged(created);
         const runId = `run-${++runSeq}`;
-        queueMicrotask(() => send("run", { runId, status: "queued", message: `Action ${params.action}` }));
+        queueMicrotask(() =>
+          send("run", { runId, status: "queued", message: `Action ${params.action}` }),
+        );
         return { runId };
       }
       case "secrets.set":
@@ -386,7 +426,12 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
       }
       case "conversations.get": {
         const c = conversation(params.id);
-        return { info: c.info, messages: c.messages, tools: c.tools, ...(c.usage ? { usage: c.usage } : {}) };
+        return {
+          info: c.info,
+          messages: c.messages,
+          tools: c.tools,
+          ...(c.usage ? { usage: c.usage } : {}),
+        };
       }
       case "conversations.open":
         conversation(params.id);
@@ -400,7 +445,8 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
         console.info(`[cadence:${params.kind}] ${params.message}`);
         return null;
       case "openExternal":
-        if (!/^https?:\/\//.test(params.url)) throw new CadenceError("denied", "Seules les URL http(s) s'ouvrent.");
+        if (!/^https?:\/\//.test(params.url))
+          throw new CadenceError("denied", "Seules les URL http(s) s'ouvrent.");
         return null;
       case "pickFiles":
         return options.pickFiles ? options.pickFiles(params) : [];
@@ -415,7 +461,14 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
     let response: ResponseMessage;
     try {
       const result = await handle(raw.method, raw.params);
-      response = { channel: CHANNEL, api: API_VERSION, kind: "response", id: raw.id, ok: true, result };
+      response = {
+        channel: CHANNEL,
+        api: API_VERSION,
+        kind: "response",
+        id: raw.id,
+        ok: true,
+        result,
+      };
     } catch (error) {
       const e = error instanceof CadenceError ? error : new CadenceError("internal", String(error));
       response = {

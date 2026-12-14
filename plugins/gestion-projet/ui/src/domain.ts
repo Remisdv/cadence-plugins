@@ -344,13 +344,17 @@ export const views = {
   /** Issues assignées au compte connecté (table « Issues » filtrée). */
   "mes-issues": { title: "Mes issues", icon: "user" },
   categories: { title: "Catégories", icon: "layers" },
+  /** Réunions et comptes-rendus (fichiers Markdown du dépôt). */
+  reunions: { title: "Réunions", icon: "book" },
   /** Détail d'une issue (`{ repo, number }`), hors de la barre du plugin. */
   issue: { title: "Issue", icon: "issue" },
   roadmap: { title: "Roadmap", icon: "roadmap" },
   versions: { title: "Versions", icon: "tag" },
   planning: { title: "Planning", icon: "calendar" },
   documents: { title: "Documents", icon: "folder" },
-  architecture: { title: "Architecture", icon: "folder" },
+  /** Architecture fonctionnelle (blocs, rôles, pages, fonctionnalités, données, flux). */
+  fonctionnel: { title: "Architecture fonctionnelle", icon: "pen" },
+  architecture: { title: "Architecture technique", icon: "folder" },
   /** Artefacts (études, docs, designs) ; identifiant historique `designs`. */
   designs: { title: "Artefacts", icon: "layers" },
   "pull-requests": { title: "Pull requests", icon: "pullRequest" },

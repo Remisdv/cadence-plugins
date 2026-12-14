@@ -1,7 +1,7 @@
 api = 1
 id = "gestion-projet"
 name = "Gestion de projet"
-version = "0.9.0"
+version = "0.10.0"
 description = "Issues GitHub, kanban, roadmap, sprints, versions et pull requests d'un dépôt (choisi ou créé depuis l'app), avec des skills pour compléter, implémenter et livrer."
 authors = ["Rémi Lhuillier"]
 icon = "icon.svg"
@@ -11,7 +11,7 @@ color = "blue"
 # Le plugin travaille dans un seul dépôt à la fois : tout ce qu'il gère est enregistré dans ce dépôt.
 # Le service déclare lui-même ses outils externes (git requis, gh optionnel et connecté) : pas de [[requires]].
 services = ["repos"]
-min_cadence = "0.3.0"
+min_cadence = "0.4.0"
 
 [server]
 bin = "cadence-gestion-projet"
@@ -45,6 +45,14 @@ title = "Catégories"
 icon = "layers"
 section = "Pilotage"
 
+# Réunions passées et à venir, et leur compte-rendu : un fichier Markdown par réunion dans le
+# dépôt (docs/intern/Réunions) ; les IA les lisent pour savoir qui fait quoi.
+[[ui.views]]
+id = "reunions"
+title = "Réunions"
+icon = "book"
+section = "Pilotage"
+
 [[ui.views]]
 id = "roadmap"
 title = "Roadmap"
@@ -71,9 +79,18 @@ title = "Documents"
 icon = "folder"
 section = "Conception"
 
+# Architecture fonctionnelle (recueil du besoin) : blocs fonctionnels reliés par des flux, rôles,
+# pages, fonctionnalités (user stories MoSCoW), droits et données ; architecture/fonctionnel.json
+# commité directement sur la branche par défaut, lu par les IA (fonctionnel_get).
+[[ui.views]]
+id = "fonctionnel"
+title = "Architecture fonctionnelle"
+icon = "pen"
+section = "Conception"
+
 [[ui.views]]
 id = "architecture"
-title = "Architecture"
+title = "Architecture technique"
 icon = "folder"
 section = "Conception"
 
@@ -129,7 +146,11 @@ schema = "settings.schema.json"
 # - pulls : boîte « Relire les PR » (PR cochées, aucune par défaut) ou détail d'une PR,
 #   { type, repo, pulls = [numéros] } ;
 # - demande-design : boîte « Créer un design » (demande écrite), { type, repo, request, design?, service? } ;
-# - planning : « Planifier avec l'IA » de la page Planning, { type, repo }.
+# - planning : « Planifier avec l'IA » de la page Planning, { type, repo } ;
+# - reunion : « Rédiger avec l'IA » d'une fiche ou « Compte-rendu depuis des notes » de la page
+#   Réunions, { type, repo, reunion?, notes? } ;
+# - fonctionnel : page Architecture fonctionnelle, { type, repo, block?, page?, features? }
+#   (« Proposer les issues avec l'IA », « Rédiger avec l'IA », « Générer la maquette avec l'IA »).
 [[actions]]
 id = "extraire-issues"
 label = "Créer des issues depuis un document"
@@ -185,6 +206,34 @@ label = "Planifier avec l'IA"
 skill = "planifier"
 mode = "chat"
 context = "planning"
+
+[[actions]]
+id = "rediger-compte-rendu"
+label = "Rédiger le compte-rendu"
+skill = "rediger-compte-rendu"
+mode = "chat"
+context = "reunion"
+
+[[actions]]
+id = "fonctionnel-vers-issues"
+label = "Proposer les issues avec l'IA"
+skill = "fonctionnel-vers-issues"
+mode = "chat"
+context = "fonctionnel"
+
+[[actions]]
+id = "rediger-fonctionnel"
+label = "Rédiger l'architecture fonctionnelle"
+skill = "rediger-fonctionnel"
+mode = "chat"
+context = "fonctionnel"
+
+[[actions]]
+id = "generer-maquette"
+label = "Générer la maquette avec l'IA"
+skill = "generer-maquette"
+mode = "chat"
+context = "fonctionnel"
 
 [[actions]]
 id = "completer-issue"

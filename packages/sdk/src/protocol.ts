@@ -136,7 +136,8 @@ export interface CheckoutOptions {
  * Outil externe du registre de Cadence. Les identifiants connus sont listés ; une version plus
  * récente de l'app peut en ajouter.
  */
-export type ExternalToolId = "git" | "gh" | "claude" | "codex" | "opencode" | "node" | (string & {});
+export type ExternalToolId =
+  "git" | "gh" | "claude" | "codex" | "opencode" | "node" | (string & {});
 
 /** État d'un outil externe tel que Cadence l'a détecté (lecture seule). */
 export interface ExternalToolStatus {
@@ -253,10 +254,26 @@ export interface BackendEvent {
 
 /* ---------- Méthodes ---------- */
 
+/**
+ * Image collée ou glissée dans un écran de plugin, jointe à une action IA (`runAction`) :
+ * Cadence l'écrit sur le disque et la copie dans le dossier de la conversation.
+ */
+export interface PastedImage {
+  /** Nom d'origine (`capture.png`), ou `null`. */
+  name: string | null;
+  /** `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/bmp` ou `image/svg+xml`. */
+  mime: string;
+  /** Contenu en base64, sans préfixe `data:` ; 20 Mo au plus, 10 images au plus par action. */
+  data: string;
+}
+
 export interface Methods {
   hello: { params: HelloParams; result: HelloResult };
   "tool.call": { params: { tool: string; args: Record<string, unknown> }; result: ToolCallResult };
-  "action.run": { params: { action: string; context: unknown }; result: { runId: string } };
+  "action.run": {
+    params: { action: string; context: unknown; images?: PastedImage[] };
+    result: { runId: string };
+  };
   "secrets.set": { params: { id: string; value: string }; result: null };
   "secrets.has": { params: { id: string }; result: boolean };
   "settings.get": { params: Record<string, never>; result: Settings };
@@ -314,8 +331,7 @@ export interface ErrorPayload {
 }
 
 export type ResponseMessage = Envelope & { kind: "response"; id: string } & (
-    | { ok: true; result: unknown }
-    | { ok: false; error: ErrorPayload }
+    { ok: true; result: unknown } | { ok: false; error: ErrorPayload }
   );
 
 export interface EventMessage<T extends Topic = Topic> extends Envelope {

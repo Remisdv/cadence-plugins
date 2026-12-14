@@ -29,6 +29,8 @@ import defaultCategories from "../../server/src/categories.json";
 import type { CategoryConfig, CategoryList, Domain, DomainView } from "./categories";
 import { docsTools } from "./dev-docs";
 import { artefactTools } from "./dev-artefacts";
+import { fonctionnelTools } from "./dev-fonctionnel";
+import { reunionsTools } from "./dev-reunions";
 
 const params = new URLSearchParams(location.search);
 
@@ -1586,5 +1588,21 @@ export const devHost: MockHostOptions = {
     ...planningTools,
     ...docsTools,
     ...artefactTools(designs, designPage),
+    ...reunionsTools,
+    ...fonctionnelTools({
+      issue: (n) => {
+        const i = issues.find((x) => x.repo === "RemiSDV/cadence" && x.number === n);
+        return i
+          ? { number: i.number, title: i.title, state: i.state, status: i.status, url: i.url }
+          : null;
+      },
+      services: () =>
+        (architecture?.services ?? []).map((s) => ({
+          id: s.id,
+          name: s.name,
+          kind: s.kind,
+          tech: s.tech,
+        })),
+    }),
   },
 };

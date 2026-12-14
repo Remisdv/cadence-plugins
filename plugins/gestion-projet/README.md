@@ -5,7 +5,7 @@ roadmap, planning, versions et pull requests, avec l'IA pour compléter, dévelo
 
 <img src="../../docs/captures/gestion-projet-issues.png" alt="Vue Issues : table groupée par domaine" width="840">
 
-Plugin officiel, groupe **Projet** du rail. Version 0.9.0. Il travaille directement sur vos dépôts
+Plugin officiel, groupe **Projet** du rail. Version 0.10.0. Il travaille directement sur vos dépôts
 GitHub : les issues, labels, milestones et pull requests restent la source de vérité, et toute
 l'équipe voit la même chose, dans Cadence comme sur GitHub.
 
@@ -101,7 +101,16 @@ version et l'issue liée.
 
 ### 6. L'architecture et les maquettes sont dans le dépôt
 
-La vue **Architecture** est un canvas : on y pose des cartes de services avec le logo de leur
+La vue **Architecture fonctionnelle** décrit le produit tel que les utilisateurs le vivent : une
+carte de grands blocs (espace client, back-office, API, stockage…) reliés par des flux, puis, dans
+chaque bloc, les fonctionnalités en user stories priorisées (MoSCoW) avec leurs critères
+d'acceptation, les pages et leur navigation par rôle, la matrice des droits et les données. Une
+page peut recevoir sa maquette HTML cliquable, générée par l'IA et rangée dans les Artefacts ;
+« Proposer les issues avec l'IA » transforme les fonctionnalités en issues estimées et en jalons,
+après votre accord, et garde le lien entre chaque issue et sa fonctionnalité. Tout est enregistré
+dans le dépôt (`architecture/fonctionnel.json` et `FONCTIONNEL.md`, lisible sur GitHub).
+
+La vue **Architecture technique** est un canvas : on y pose des cartes de services avec le logo de leur
 techno (plus de 600 technos de dev et de data, embarquées), des zones (« Serveur OVH », « Cluster
 Kubernetes ») et des notes, puis on les relie librement (REST, WebSocket, SQL…). En entrant dans une
 carte, on voit sa **micro-architecture** : l'arborescence cible du service (où vont les
@@ -134,6 +143,15 @@ décompressé. Les PDF, tableaux, images, Markdown et textes s'affichent directe
 y pioche d'elle-même (liste, recherche, lecture page par page) quand elle crée, complète, découpe ou
 propose des issues, et cite ses sources.
 
+La vue **Réunions** remplace les réunions rangées dans des issues : on y note chaque réunion,
+même à venir (date, heure, type, participants de l'équipe ou extérieurs, ordre du jour), puis on
+remplit sa fiche après coup : notes, décisions, et actions avec responsable et échéance, cochées
+quand elles sont faites. L'accueil de la vue liste les **actions ouvertes** de toutes les réunions
+(qui fait quoi, en retard ou non). « Planifier la suivante » reprend titre, participants et actions
+ouvertes ; « Rédiger avec l'IA » met en forme des notes brutes ou une transcription et n'enregistre
+qu'après votre accord. Chaque fiche est un fichier Markdown du dépôt (`docs/intern/Réunions`),
+lisible sur GitHub et dans Documents, et les IA la consultent pour savoir ce qui a été décidé.
+
 ### 7. Livrer une version
 
 La vue **Versions** suit chaque version : avancement en story points, PR fusionnées, jours restants,
@@ -157,7 +175,9 @@ tâche précise :
 | **Depuis un document**                                     | Issues                       | crée des issues chiffrées depuis un cahier des charges ou un compte rendu |
 | **Proposer des issues**                                    | Roadmap                      | complète un jalon                                                         |
 | **Planifier avec l'IA**                                    | Planning                     | construit le Gantt                                                        |
-| **Adapter le code à l'architecture**                       | Architecture                 | range le code selon l'arborescence cible et corrige les règles enfreintes |
+| **Rédiger avec l'IA**, **Compte-rendu depuis des notes**   | Réunions                     | tire notes, décisions et actions de notes brutes, enregistre après accord |
+| **Rédiger avec l'IA**, **Proposer les issues avec l'IA**, **Générer la maquette avec l'IA** | Architecture fonctionnelle | complète blocs, user stories, pages et droits ; propose issues, estimations et jalons ; dessine la maquette d'une page |
+| **Adapter le code à l'architecture**                       | Architecture technique       | range le code selon l'arborescence cible et corrige les règles enfreintes |
 | **Créer des issues depuis cet artefact**, **Créer un design**, **Importer** | Artefacts   | découpe un design ou une étude en issues, commande un design à l'IA, ou récupère un artefact claude.ai |
 | **Préparer la release**                                    | Versions                     | notes de version, PR de release et release en brouillon                   |
 
@@ -178,7 +198,7 @@ brouillon.
 
 Le plugin ne contacte que l'API GitHub (`api.github.com`), avec la connexion GitHub de Cadence.
 Votre jeton reste au trousseau du système. Tout est enregistré dans le dépôt : catégories, sprints
-et jalons (labels, milestones, issue d'état), documents du projet
+et jalons (labels, milestones, issue d'état), documents du projet et comptes-rendus de réunion
 (`docs/intern`), artefacts (branche `artefacts`). Seul un cache des
 documents déjà lus est gardé en local.
 

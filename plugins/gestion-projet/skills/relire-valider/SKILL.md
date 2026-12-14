@@ -38,6 +38,7 @@ Chaque outil du plugin prend `repo` : passe toujours celui du contexte.
 | `gestion-projet__get_pull_request` | description, base, brouillon, `mergeable`, checks du dernier commit, revues |
 | `gestion-projet__get_pull_request_diff` | patchs (un fichier avec `file` si c'est long) |
 | `gestion-projet__architecture_get` | arborescence cible des services (dossiers et rôles), règles, conventions |
+| `gestion-projet__fonctionnel_get` | architecture fonctionnelle (`architecture/FONCTIONNEL.md`) : blocs, rôles, pages, user stories MoSCoW avec critères d'acceptation et droits par rôle, entités ; `issues` des fonctionnalités : la fonctionnalité qu'une issue réalise |
 | `cadence__repo_checkout` | worktree `{ "repo", "task": "revue-<PR>" }` pour lancer build et tests si la CI ne suffit pas |
 | `gestion-projet__review_pull_request` | `APPROVE` ou `REQUEST_CHANGES`, synthèse et remarques sur des lignes |
 | `gestion-projet__mark_pull_request_ready` | sortir une PR validée du brouillon avant la fusion |

@@ -26,8 +26,16 @@ export {
   EXTERNAL_TOOL_ID,
   GROUP_ID,
 } from "./client";
-export type { Cadence, CadenceOptions, CallOptions, Unsubscribe } from "./client";
+export type { Cadence, CadenceOptions, CallOptions, RunActionOptions, Unsubscribe } from "./client";
 export { windowPort, memoryChannel, type Port } from "./port";
+export {
+  IMAGE_TYPES,
+  IMAGE_MAX_BYTES,
+  imageFilesOf,
+  base64Of,
+  pastedImage,
+  pastedImages,
+} from "./images";
 export {
   createMockHost,
   connectMock,
@@ -59,7 +67,9 @@ export function connect(options: ConnectOptions = {}): Cadence {
   const { dev, ...clientOptions } = options;
   if (!isFramed() && dev) return connectMock(dev, clientOptions).cadence;
   if (typeof window === "undefined") {
-    throw new Error("@cadence/plugin-sdk : connect() s'utilise dans une page web (iframe Cadence).");
+    throw new Error(
+      "@cadence/plugin-sdk : connect() s'utilise dans une page web (iframe Cadence).",
+    );
   }
   return createCadence(windowPort(window.parent, window), clientOptions);
 }
