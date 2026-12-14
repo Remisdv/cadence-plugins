@@ -1,6 +1,6 @@
 ---
 name: adapter-architecture
-description: Compare le code du dépôt à son architecture (architecture/architecture.json — services, couches, dépendances autorisées, règles, conventions), liste les écarts dans le chat, puis, après accord, refactore dans un worktree et ouvre une pull request — ou crée des issues chiffrées quand le chantier est trop gros. À utiliser depuis le bouton « Adapter le code » de la page Architecture, après avoir changé l'architecture.
+description: Compare le code du dépôt à son architecture (architecture/architecture.json — cartes de services et leurs technos, arborescence cible de chaque service, règles, conventions), liste les écarts dans le chat, puis, après accord, refactore dans un worktree et ouvre une pull request — ou crée des issues chiffrées quand le chantier est trop gros. À utiliser depuis le bouton « Adapter le code » de la page Architecture, après avoir changé l'architecture.
 ---
 
 # Adapter le code à l'architecture
@@ -17,7 +17,8 @@ dépôt. Sans `repo`, demande sur quel dépôt travailler.
 
 | Outil | Usage |
 | --- | --- |
-| `gestion-projet__architecture_get` | architecture (services, liens, couches, `uses`, règles, conventions) |
+| `gestion-projet__architecture_get` | architecture : cartes (`services` : `path`, `techno`, `stack`, `tree`, `rules`, `conventions`), liens, zones, notes, règles globales |
+| `gestion-projet__architecture_files` | dossiers et fichiers réels d'un service (`{ "repo", "path" }`) sur la branche de l'architecture |
 | `cadence__repo_checkout` | worktree de la tâche (`{ "repo", "task": "architecture" }` → `path`) |
 | `gestion-projet__get_repository` | branche par défaut, branche de release du sprint (`sprints.release_branch`) |
 | `gestion-projet__list_issues` | issues ouvertes, pour ne pas doubler un écart déjà suivi |
@@ -26,18 +27,23 @@ dépôt. Sans `repo`, demande sur quel dépôt travailler.
 
 ## Démarche
 
-1. **Lire l'architecture.** Pour chaque service ciblé : son dossier (`path`), ses couches (où vit
-   le code de chacune, ce qu'elle peut utiliser — toute autre dépendance est interdite), ses règles,
-   ses conventions, et les règles globales.
+1. **Lire l'architecture.** Pour chaque service ciblé : son dossier (`path`), ses technos
+   (`techno` principale, `stack`), son **arborescence cible** (`tree` : liste de `{ path, role }`,
+   chemins relatifs au dossier du service, un dossier finit par `/` ; `<nom>` et `*` valent un
+   segment quelconque, `**` toute profondeur), ses règles (dont les dépendances autorisées, par ex.
+   « controllers n'utilise que : services, dto »), ses conventions, et les règles globales. Les
+   liens entre cartes disent quels services s'appellent et comment (REST, SQL, file…).
+   `architecture_files` donne les dossiers réels pour une première comparaison.
 2. **Auditer le code** dans le worktree (branche de base : release du sprint, sinon branche par
    défaut). Relève, fichier par fichier :
-   - fichiers hors de leur couche ou couche manquante (logique métier dans un controller…) ;
-   - dépendances interdites (un controller qui importe un repository, le domaine qui importe un
-     framework) — vérifie les imports ;
+   - fichiers hors de l'arborescence cible, ou dossiers prévus absents (logique métier dans un
+     controller, DTO rangés avec les entités…) ;
+   - dépendances interdites par les règles (un controller qui importe un repository, le domaine
+     qui importe un framework) — vérifie les imports ;
    - règles et conventions non respectées (nommage, DTO renvoyés, validation absente…) ;
    - au niveau système : appels entre services qui ne suivent pas les liens déclarés.
 3. **Rendre compte** dans le chat : tableau des écarts (fichier, règle, gravité, correction
-   proposée, effort en story points), regroupés par service et par couche ; ce qui est déjà
+   proposée, effort en story points), regroupés par service et par dossier ; ce qui est déjà
    conforme ; et le plan : ce que tu corriges dans cette PR, ce qui deviendrait des issues.
    **Attends l'accord** (l'utilisateur peut retirer ou ajouter des points).
 4. **Refactorer** sur la branche `refactor/architecture-<date>` partant de la base, par petits

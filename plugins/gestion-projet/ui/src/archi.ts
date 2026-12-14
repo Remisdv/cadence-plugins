@@ -1,9 +1,11 @@
 /**
- * Architecture : vocabulaire des natures de service et mise en page automatique des schémas
- * (services en colonnes de l'entrée vers les données, couches en pile). Fonctions pures, testées.
+ * Architecture en canvas : natures de carte, cartes tirées du catalogue de technos, mise en page
+ * des architectures sans positions, arborescence cible d'un service (arbre affichable, édition par
+ * chemins, comparaison avec les fichiers réels du dépôt). Fonctions pures, testées.
  */
 import type { BadgeTone } from "@cadence/ui";
-import type { ArchiLayer, ArchiService, Architecture } from "./domain";
+import type { ArchiService, ArchiTemplate, ArchiTreeEntry, Architecture } from "./domain";
+import type { TechnoCategory } from "./technos/logos.generated";
 
 export const serviceKinds = [
   "proxy",
@@ -18,117 +20,58 @@ export const serviceKinds = [
 ] as const;
 export type ServiceKind = (typeof serviceKinds)[number];
 
-export const kindMeta: Record<ServiceKind, { label: string; tone: BadgeTone; column: number }> = {
-  proxy: { label: "Proxy / entrée", tone: "purple", column: 0 },
-  frontend: { label: "Front-end", tone: "blue", column: 1 },
-  backend: { label: "Back-end", tone: "clay", column: 2 },
-  worker: { label: "Tâches de fond", tone: "amber", column: 2 },
-  queue: { label: "File de messages", tone: "purple", column: 3 },
-  cache: { label: "Cache", tone: "amber", column: 3 },
-  database: { label: "Base de données", tone: "green", column: 4 },
-  external: { label: "Service externe", tone: "neutral", column: 5 },
-  autre: { label: "Autre", tone: "muted", column: 5 },
+export const kindMeta: Record<
+  ServiceKind,
+  { label: string; tone: BadgeTone; column: number; color: string }
+> = {
+  proxy: { label: "Proxy / entrée", tone: "purple", column: 0, color: "var(--color-purple)" },
+  frontend: { label: "Front-end", tone: "blue", column: 1, color: "var(--color-blue)" },
+  backend: { label: "Back-end", tone: "clay", column: 2, color: "var(--color-clay)" },
+  worker: { label: "Tâches de fond", tone: "amber", column: 2, color: "var(--color-amber)" },
+  queue: { label: "File de messages", tone: "purple", column: 3, color: "var(--color-purple)" },
+  cache: { label: "Cache", tone: "amber", column: 3, color: "var(--color-amber)" },
+  database: { label: "Base de données", tone: "green", column: 4, color: "var(--color-green)" },
+  external: { label: "Service externe", tone: "neutral", column: 5, color: "var(--color-tx3)" },
+  autre: { label: "Autre", tone: "muted", column: 5, color: "var(--color-tx3)" },
 };
 
 export const kindOf = (k: string): ServiceKind =>
   (serviceKinds as readonly string[]).includes(k) ? (k as ServiceKind) : "autre";
 
-export const BOX_W = 210;
-export const BOX_H = 92;
-const COL_GAP = 140;
-const ROW_GAP = 28;
+/** Taille d'une carte sur le canvas (le serveur range une carte dans une zone par son centre). */
+export const CARD_W = 220;
+export const CARD_H = 84;
+const COL_GAP = 110;
+const ROW_GAP = 40;
 
-export interface Placed {
-  service: ArchiService;
-  x: number;
-  y: number;
-}
-
-/**
- * Schéma système : une colonne par famille de nature (entrée → front → back → messages →
- * données → externes), colonnes vides retirées, services empilés dans l'ordre déclaré.
- */
-export function layoutSystem(a: Pick<Architecture, "services">): {
-  boxes: Placed[];
-  width: number;
-  height: number;
-} {
-  const columns = new Map<number, ArchiService[]>();
-  for (const s of a.services) {
-    const c = kindMeta[kindOf(s.kind)].column;
-    columns.set(c, [...(columns.get(c) ?? []), s]);
+/** Nature proposée pour une carte posée depuis une techno du catalogue. */
+export function kindForTechno(id: string, category: TechnoCategory): ServiceKind {
+  if (["redis", "memcached", "valkey", "dragonfly"].includes(id)) return "cache";
+  switch (category) {
+    case "front":
+    case "mobile":
+      return "frontend";
+    case "back":
+    case "langage":
+    case "api":
+    case "ia":
+    case "securite":
+    case "cms":
+      return "backend";
+    case "database":
+      return "database";
+    case "messaging":
+      return "queue";
+    case "reseau":
+      return "proxy";
+    case "data":
+      return "worker";
+    case "cloud":
+    case "services":
+      return "external";
+    default:
+      return "autre";
   }
-  const used = [...columns.keys()].sort((x, y) => x - y);
-  const tallest = Math.max(1, ...used.map((c) => columns.get(c)!.length));
-  const height = tallest * BOX_H + (tallest - 1) * ROW_GAP;
-  const boxes: Placed[] = [];
-  used.forEach((c, i) => {
-    const list = columns.get(c)!;
-    const block = list.length * BOX_H + (list.length - 1) * ROW_GAP;
-    const top = (height - block) / 2;
-    list.forEach((service, j) =>
-      boxes.push({ service, x: i * (BOX_W + COL_GAP), y: top + j * (BOX_H + ROW_GAP) }),
-    );
-  });
-  const width = used.length ? used.length * BOX_W + (used.length - 1) * COL_GAP : 0;
-  return { boxes, width, height };
-}
-
-/** Tracé d'un lien entre deux boîtes : du bord droit vers le bord gauche, ou en arc si besoin. */
-/** Profondeur de l'arc d'un lien qui saute une colonne (sous les boîtes). */
-export const SKIP_DEPTH = 64;
-
-export function linkPath(
-  from: Placed,
-  to: Placed,
-): { d: string; mx: number; my: number; below: boolean } {
-  const fy = from.y + BOX_H / 2;
-  const ty = to.y + BOX_H / 2;
-  // Un lien qui saute une colonne passerait derrière les boîtes : arc par-dessous.
-  if (Math.abs(to.x - from.x) > BOX_W + COL_GAP) {
-    const x1 = from.x + BOX_W / 2;
-    const x2 = to.x + BOX_W / 2;
-    const y1 = from.y + BOX_H;
-    const y2 = to.y + BOX_H;
-    const low = Math.max(y1, y2) + SKIP_DEPTH;
-    return {
-      d: `M${x1},${y1} C${x1},${low} ${x2},${low} ${x2},${y2}`,
-      mx: (x1 + x2) / 2,
-      my: low - 10,
-      below: true,
-    };
-  }
-  if (to.x > from.x) {
-    const x1 = from.x + BOX_W;
-    const x2 = to.x;
-    const mid = (x1 + x2) / 2;
-    return {
-      d: `M${x1},${fy} C${mid},${fy} ${mid},${ty} ${x2},${ty}`,
-      mx: mid,
-      my: (fy + ty) / 2,
-      below: false,
-    };
-  }
-  if (to.x < from.x) {
-    const x1 = from.x;
-    const x2 = to.x + BOX_W;
-    const mid = (x1 + x2) / 2;
-    return {
-      d: `M${x1},${fy} C${mid},${fy} ${mid},${ty} ${x2},${ty}`,
-      mx: mid,
-      my: (fy + ty) / 2,
-      below: false,
-    };
-  }
-  // Même colonne : arc par la droite.
-  const x = from.x + BOX_W;
-  const bulge = x + 48;
-  return {
-    d: `M${x},${fy} C${bulge},${fy} ${bulge},${ty} ${x},${ty}`,
-    mx: bulge - 12,
-    my: (fy + ty) / 2,
-    below: false,
-  };
 }
 
 /** Identifiant tiré d'un nom, unique parmi `taken` (minuscules, chiffres, tirets). */
@@ -146,13 +89,35 @@ export function archiId(name: string, taken: string[], fallback: string): string
   return id;
 }
 
-/** Couches qu'aucune autre n'utilise (points d'entrée du service). */
-export function entryLayers(layers: ArchiLayer[]): string[] {
-  const used = new Set(layers.flatMap((l) => l.uses));
-  return layers.filter((l) => !used.has(l.id)).map((l) => l.id);
+/** Tous les identifiants pris (cartes, zones, notes partagent le même espace). */
+export const takenIds = (a: Architecture) => [
+  ...a.services.map((s) => s.id),
+  ...(a.zones ?? []).map((z) => z.id),
+  ...(a.notes ?? []).map((n) => n.id),
+];
+
+/** Carte vide, prête à poser. */
+export function newCard(
+  a: Architecture,
+  init: Partial<ArchiService> & { name: string },
+  at: { x: number; y: number },
+): ArchiService {
+  return {
+    kind: "autre",
+    tech: "",
+    path: "",
+    description: "",
+    tree: [],
+    rules: [],
+    conventions: [],
+    ...init,
+    id: archiId(init.name, takenIds(a), "carte"),
+    x: Math.round(at.x),
+    y: Math.round(at.y),
+  };
 }
 
-/** Retire un service et ses liens. */
+/** Retire une carte et ses liens. */
 export function removeService(a: Architecture, id: string): Architecture {
   return {
     ...a,
@@ -161,14 +126,203 @@ export function removeService(a: Architecture, id: string): Architecture {
   };
 }
 
-/** Retire une couche d'un service et les dépendances vers elle. */
-export function removeLayer(service: ArchiService, id: string): ArchiService {
-  return {
-    ...service,
-    layers: service.layers
-      .filter((l) => l.id !== id)
-      .map((l) => ({ ...l, uses: l.uses.filter((u) => u !== id) })),
-  };
+/**
+ * Cartes sans position (format 1, ou toutes à l'origine) : rangées en colonnes de l'entrée vers
+ * les données (proxy → front → back → messages → données → externes).
+ */
+export function layoutIfNeeded(a: Architecture): Architecture {
+  if (a.services.length < 2 || a.services.some((s) => s.x !== 0 || s.y !== 0)) return a;
+  const columns = new Map<number, ArchiService[]>();
+  for (const s of a.services) {
+    const c = kindMeta[kindOf(s.kind)].column;
+    columns.set(c, [...(columns.get(c) ?? []), s]);
+  }
+  const used = [...columns.keys()].sort((x, y) => x - y);
+  const tallest = Math.max(1, ...used.map((c) => columns.get(c)!.length));
+  const height = tallest * CARD_H + (tallest - 1) * ROW_GAP;
+  const placed = new Map<string, { x: number; y: number }>();
+  used.forEach((c, i) => {
+    const list = columns.get(c)!;
+    const block = list.length * CARD_H + (list.length - 1) * ROW_GAP;
+    const top = (height - block) / 2;
+    list.forEach((s, j) =>
+      placed.set(s.id, {
+        x: i * (CARD_W + COL_GAP),
+        y: Math.round(top + j * (CARD_H + ROW_GAP)),
+      }),
+    );
+  });
+  return { ...a, services: a.services.map((s) => ({ ...s, ...placed.get(s.id)! })) };
+}
+
+/** Modèles d'arborescence qui conviennent à une carte (techno principale ou secondaires). */
+export function templatesFor(card: ArchiService, templates: ArchiTemplate[]): ArchiTemplate[] {
+  const ids = new Set([card.techno, ...(card.stack ?? [])].filter(Boolean) as string[]);
+  return templates.filter((t) => t.scope === "service" && t.technos.some((id) => ids.has(id)));
+}
+
+/* ---------- Arborescence cible ---------- */
+
+export const isDir = (path: string) => path.endsWith("/");
+const trimDir = (path: string) => path.replace(/\/+$/, "");
+
+/** Nœud de l'arbre affiché : une entrée, ou un dossier intermédiaire implicite. */
+export interface TreeNode {
+  /** Chemin complet (dossiers terminés par `/`). */
+  path: string;
+  name: string;
+  dir: boolean;
+  role: string;
+  /** Présent tel quel dans `tree` (sinon : dossier déduit d'un chemin plus profond). */
+  explicit: boolean;
+  depth: number;
+  children: TreeNode[];
+}
+
+/** Arbre d'une liste de chemins, dans l'ordre de saisie (dossiers intermédiaires déduits). */
+export function buildTree(entries: ArchiTreeEntry[]): TreeNode[] {
+  const roots: TreeNode[] = [];
+  for (const e of entries) {
+    const segments = trimDir(e.path.trim()).split("/");
+    let level = roots;
+    segments.forEach((name, i) => {
+      const last = i === segments.length - 1;
+      const dir = !last || isDir(e.path.trim());
+      const path = segments.slice(0, i + 1).join("/") + (dir ? "/" : "");
+      let node = level.find((n) => n.name === name && n.dir === dir);
+      if (!node) {
+        node = { path, name, dir, role: "", explicit: false, depth: i, children: [] };
+        level.push(node);
+      }
+      if (last) {
+        node.role = e.role;
+        node.explicit = true;
+      }
+      level = node.children;
+    });
+  }
+  return roots;
+}
+
+/** Nœuds dans l'ordre d'affichage (parcours en profondeur). */
+export function flattenTree(nodes: TreeNode[]): TreeNode[] {
+  return nodes.flatMap((n) => [n, ...flattenTree(n.children)]);
+}
+
+const under = (path: string, dir: string) => dir.endsWith("/") && path.startsWith(dir);
+
+/** Ajoute une entrée (sans doublon). */
+export function addEntry(tree: ArchiTreeEntry[], path: string, role = ""): ArchiTreeEntry[] {
+  const p = path.trim().replace(/^\/+/, "");
+  if (!p || tree.some((e) => e.path === p)) return tree;
+  return [...tree, { path: p, role }];
+}
+
+/** Rôle d'un nœud (un dossier implicite devient une entrée). */
+export function setRole(tree: ArchiTreeEntry[], path: string, role: string): ArchiTreeEntry[] {
+  return tree.some((e) => e.path === path)
+    ? tree.map((e) => (e.path === path ? { ...e, role } : e))
+    : [...tree, { path, role }];
+}
+
+/** Retire un nœud et, pour un dossier, tout ce qu'il contient. */
+export function removeNode(tree: ArchiTreeEntry[], path: string): ArchiTreeEntry[] {
+  return tree.filter((e) => e.path !== path && !under(e.path, path));
+}
+
+/** Renomme un nœud (dernier segment) ; un dossier entraîne son contenu. */
+export function renameNode(tree: ArchiTreeEntry[], path: string, name: string): ArchiTreeEntry[] {
+  const clean = name.trim().replace(/\//g, "");
+  if (!clean) return tree;
+  const dir = isDir(path);
+  const parent = trimDir(path).split("/").slice(0, -1).join("/");
+  const next = (parent ? `${parent}/` : "") + clean + (dir ? "/" : "");
+  if (next === path) return tree;
+  return tree.map((e) =>
+    e.path === path
+      ? { ...e, path: next }
+      : dir && under(e.path, path)
+        ? { ...e, path: next + e.path.slice(path.length) }
+        : e,
+  );
+}
+
+/** Motif d'un chemin cible en expression régulière (`<nom>` et `*` : un segment, `**` : tout). */
+export function patternRegex(pattern: string): RegExp {
+  const segments = trimDir(pattern.trim()).split("/");
+  const parts = segments.map((seg) => {
+    if (seg === "**") return "(?:[^/]+/)*";
+    const body = seg
+      .split(/(<[^>]*>|\*)/)
+      .map((piece) =>
+        piece === "*"
+          ? "[^/]*"
+          : /^<[^>]*>$/.test(piece)
+            ? "[^/]+"
+            : piece.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
+      )
+      .join("");
+    return `${body}/`;
+  });
+  // `**/` absorbe le séparateur suivant.
+  const source = parts.join("").replace(/\/$/, "");
+  return new RegExp(`^${source}$`);
+}
+
+export type EntryStatus = "present" | "missing";
+
+export interface TreeComparison {
+  /** Statut de chaque chemin cible (entrées et dossiers déduits). */
+  status: Map<string, { status: EntryStatus; matches: string[] }>;
+  present: number;
+  missing: number;
+  /** Dossiers réels hors plan, là où le plan détaille le contenu de leur parent. */
+  extras: string[];
+}
+
+/**
+ * Compare l'arborescence cible aux chemins réels (`architecture_files`) : chaque chemin cible
+ * est présent s'il correspond à au moins un chemin réel du même type (dossier ou fichier) ; un
+ * dossier réel est « hors plan » quand son parent est prévu, que le plan détaille ce parent et
+ * qu'aucun motif ne le prévoit, ni lui, ni rien en dessous.
+ */
+export function compareTree(entries: ArchiTreeEntry[], real: string[]): TreeComparison {
+  const nodes = flattenTree(buildTree(entries));
+  const status = new Map<string, { status: EntryStatus; matches: string[] }>();
+  let present = 0;
+  let missing = 0;
+  const realDirs = real.filter(isDir);
+  const realFiles = real.filter((p) => !isDir(p));
+  const regexes = nodes.map((n) => ({ node: n, re: patternRegex(n.path) }));
+  for (const { node, re } of regexes) {
+    const pool = node.dir ? realDirs : realFiles;
+    const matches = pool.filter((p) => re.test(trimDir(p)));
+    status.set(node.path, { status: matches.length ? "present" : "missing", matches });
+    if (node.explicit) {
+      if (matches.length) present++;
+      else missing++;
+    }
+  }
+  const planned = (dir: string) =>
+    regexes.some(({ node, re }) => node.dir && re.test(trimDir(dir)));
+  // Dossiers cibles dont le plan détaille le contenu (ils ont des enfants).
+  const detailed = regexes.filter(({ node }) => node.dir && node.children.length > 0);
+  const extras = realDirs.filter((dir) => {
+    if (planned(dir)) return false;
+    const segments = trimDir(dir).split("/");
+    if (segments[segments.length - 1]!.startsWith(".")) return false;
+    const parent = segments.slice(0, -1).join("/");
+    const parentDetailed = parent
+      ? detailed.some(({ re }) => re.test(parent))
+      : nodes.some((n) => n.depth === 0);
+    if (!parentDetailed) return false;
+    // Un motif plus profond (`**`, `<x>`) peut encore le prévoir via un descendant.
+    return !regexes.some(({ node }) => {
+      const prefix = trimDir(node.path).split("/").slice(0, segments.length).join("/");
+      return prefix.includes("**") || patternRegex(`${prefix}/`).test(trimDir(dir));
+    });
+  });
+  return { status, present, missing, extras };
 }
 
 /** Lignes non vides d'un texte (règles, conventions saisies une par ligne). */

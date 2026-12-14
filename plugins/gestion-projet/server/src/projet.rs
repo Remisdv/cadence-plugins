@@ -158,6 +158,12 @@ pub struct Jalon {
     /// Issues du jalon (une issue appartient à un seul jalon).
     #[serde(default)]
     pub issues: Vec<u32>,
+    /// Début fixé par la cheffe de projet (AAAA-MM-JJ) ; absent : estimé par les sprints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+    /// Échéance fixée (AAAA-MM-JJ, dernier jour inclus) ; absente : fin estimée au rythme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -717,6 +723,184 @@ pub fn version_after(current: &str, taken: &[String], prefix: &str) -> String {
     next_version(&all, prefix)
 }
 
+/* ---------- Risque des jalons ---------- */
+
+/// Risque d'un jalon : niveau et explication en une phrase.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct JalonRisk {
+    /// `vide`, `termine`, `sans_echeance`, `dans_les_temps`, `a_surveiller`, `en_danger`,
+    /// `en_retard`.
+    pub level: &'static str,
+    pub reason: String,
+    /// Jours avant l'échéance (0 : c'est aujourd'hui ; négatif : dépassée).
+    pub days_left: Option<i64>,
+}
+
+/// Ce qu'il faut pour juger un jalon.
+#[derive(Debug, Clone, Default)]
+pub struct RiskInput<'a> {
+    pub today: &'a str,
+    pub start: Option<&'a str>,
+    pub due: Option<&'a str>,
+    pub issues: usize,
+    pub points_total: u32,
+    pub points_done: u32,
+    /// Dernière issue fermée le…, quand tout est fait.
+    pub finished_on: Option<&'a str>,
+    /// Rythme de l'équipe en SP par jour : (bas, moyen), si les sprints tournent.
+    pub rates: Option<(f32, f32)>,
+    /// Fin estimée au rythme moyen et au rythme bas.
+    pub end_avg: Option<&'a str>,
+    pub end_late: Option<&'a str>,
+}
+
+fn fr_date(d: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.",
+    ];
+    let mut parts = d.split('-');
+    let (_, m, day) = (parts.next(), parts.next(), parts.next());
+    match (
+        m.and_then(|m| m.parse::<usize>().ok()),
+        day.and_then(|d| d.parse::<u32>().ok()),
+    ) {
+        (Some(m @ 1..=12), Some(day)) => format!("{day} {}", MONTHS[m - 1]),
+        _ => d.to_string(),
+    }
+}
+
+fn days_label(n: i64) -> String {
+    if n.abs() > 1 {
+        format!("{n} jours")
+    } else {
+        format!("{n} jour")
+    }
+}
+
+/// Risque d'un jalon d'après ses story points et le rythme réel de l'équipe : peut-on faire ce
+/// qui reste d'ici l'échéance (en donnant au jalon tout le rythme de l'équipe), et la fin estimée
+/// par les sprints tombe-t-elle avant ? Sans rythme connu, l'avancement est comparé au temps
+/// écoulé.
+pub fn jalon_risk(r: &RiskInput) -> JalonRisk {
+    let days_left = r.due.and_then(|d| days_between(r.today, d));
+    let risk = |level, reason: String| JalonRisk {
+        level,
+        reason,
+        days_left,
+    };
+    if r.issues == 0 {
+        return risk("vide", "Aucune issue reliée à ce jalon.".into());
+    }
+    let remaining = r.points_total.saturating_sub(r.points_done);
+    if remaining == 0 && r.points_total > 0 {
+        let late = match (r.finished_on, r.due) {
+            (Some(f), Some(d)) => days_between(d, f).filter(|n| *n > 0),
+            _ => None,
+        };
+        let when = r
+            .finished_on
+            .map(|f| format!(" le {}", fr_date(f)))
+            .unwrap_or_default();
+        return risk(
+            "termine",
+            match late {
+                Some(n) => format!("Terminé{when}, {} après l'échéance.", days_label(n)),
+                None => format!("Terminé{when}."),
+            },
+        );
+    }
+    let Some(due) = r.due else {
+        return risk(
+            "sans_echeance",
+            match r.end_avg {
+                Some(e) => format!(
+                    "Pas d'échéance fixée ; fin estimée le {} au rythme de l'équipe.",
+                    fr_date(e)
+                ),
+                None => "Pas d'échéance fixée.".into(),
+            },
+        );
+    };
+    let left = days_left.unwrap_or(0);
+    if left < 0 {
+        return risk(
+            "en_retard",
+            format!(
+                "Échéance dépassée de {} : {} SP faits sur {}.",
+                days_label(-left),
+                r.points_done,
+                r.points_total
+            ),
+        );
+    }
+    let days = (left + 1) as f32;
+    let after = |end: Option<&str>| end.is_some_and(|e| e > due);
+    if let Some((low, avg)) = r.rates.filter(|(_, avg)| *avg > 0.0) {
+        let can_avg = (avg * days).floor() as u32;
+        let can_low = (low * days).floor() as u32;
+        if remaining > can_avg {
+            return risk(
+                "en_danger",
+                format!(
+                    "Il reste {remaining} SP en {} : au rythme de l'équipe ({:.1} SP/jour), environ {can_avg} SP peuvent être faits d'ici le {}.",
+                    days_label(left + 1),
+                    avg,
+                    fr_date(due)
+                ),
+            );
+        }
+        if after(r.end_avg) {
+            return risk(
+                "en_danger",
+                format!(
+                    "Fin estimée le {}, après l'échéance du {} (sprints déjà remplis avant lui).",
+                    fr_date(r.end_avg.unwrap_or(due)),
+                    fr_date(due)
+                ),
+            );
+        }
+        if remaining > can_low || after(r.end_late) {
+            return risk(
+                "a_surveiller",
+                format!(
+                    "Il reste {remaining} SP en {} : faisable au rythme moyen, pas au plus bas récent ({:.1} SP/jour).",
+                    days_label(left + 1),
+                    low
+                ),
+            );
+        }
+        return risk(
+            "dans_les_temps",
+            format!(
+                "Il reste {remaining} SP en {} : dans le rythme de l'équipe.",
+                days_label(left + 1)
+            ),
+        );
+    }
+    // Rythme inconnu : avancement comparé au temps écoulé.
+    let progress = r.points_done as f32 / r.points_total.max(1) as f32;
+    let elapsed = match r
+        .start
+        .and_then(|s| Some((days_between(s, r.today)?, days_between(s, due)?)))
+    {
+        Some((spent, total)) if total >= 0 => ((spent + 1) as f32 / (total + 1) as f32).clamp(0.0, 1.0),
+        _ => 0.0,
+    };
+    let reason = format!(
+        "{} % du temps écoulé, {} % des points faits (rythme de l'équipe encore inconnu).",
+        (elapsed * 100.0).round(),
+        (progress * 100.0).round()
+    );
+    let level = if progress + 0.35 < elapsed {
+        "en_danger"
+    } else if progress + 0.15 < elapsed {
+        "a_surveiller"
+    } else {
+        "dans_les_temps"
+    };
+    risk(level, reason)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -825,12 +1009,16 @@ mod tests {
                 name: "Mini-projet bonjour".into(),
                 description: String::new(),
                 issues: vec![17, 15, 16],
+                start: None,
+                due: None,
             },
             Jalon {
                 id: "courses".into(),
                 name: "Liste de courses".into(),
                 description: String::new(),
                 issues: vec![3],
+                start: None,
+                due: None,
             },
         ];
         let order = s.jalon_order();
@@ -913,12 +1101,16 @@ mod tests {
             name: "MVP".into(),
             description: String::new(),
             issues: vec![1, 2],
+            start: None,
+            due: None,
         });
         s.jalons.push(Jalon {
             id: "beta".into(),
             name: "Bêta".into(),
             description: String::new(),
             issues: vec![3],
+            start: None,
+            due: None,
         });
         assert_eq!(s.new_jalon_id("MVP"), "mvp-2");
         // Une issue n'appartient qu'à un jalon.
@@ -949,6 +1141,89 @@ mod tests {
         s.sprints.push(next);
         // 1 SP/j puis 2 SP/j : fourchette = les deux sprints.
         assert_eq!(s.rate_range(), (1.0, 1.5, 2.0));
+    }
+
+    #[test]
+    fn judges_jalon_risk() {
+        let base = RiskInput {
+            today: "2026-12-14",
+            start: Some("2026-12-08"),
+            due: Some("2026-12-15"),
+            issues: 7,
+            points_total: 21,
+            points_done: 6,
+            rates: Some((1.5, 2.0)),
+            ..Default::default()
+        };
+        // L'exemple de la cheffe de projet : 2 issues sur 7, il reste un jour.
+        let r = jalon_risk(&base);
+        assert_eq!(r.level, "en_danger", "{}", r.reason);
+        assert_eq!(r.days_left, Some(1));
+        assert!(r.reason.contains("Il reste 15 SP en 2 jours"), "{}", r.reason);
+        // Assez de temps.
+        let r = jalon_risk(&RiskInput {
+            due: Some("2026-12-31"),
+            ..base.clone()
+        });
+        assert_eq!(r.level, "dans_les_temps", "{}", r.reason);
+        // Faisable au rythme moyen seulement.
+        let r = jalon_risk(&RiskInput {
+            due: Some("2026-12-21"),
+            ..base.clone()
+        });
+        assert_eq!(r.level, "a_surveiller", "{}", r.reason);
+        // La prévision des sprints le place après l'échéance.
+        let r = jalon_risk(&RiskInput {
+            due: Some("2026-12-31"),
+            end_avg: Some("2027-01-05"),
+            ..base.clone()
+        });
+        assert_eq!(r.level, "en_danger");
+        assert!(r.reason.contains("5 janv."), "{}", r.reason);
+        // Échéance passée.
+        let r = jalon_risk(&RiskInput {
+            today: "2026-12-17",
+            ..base.clone()
+        });
+        assert_eq!(r.level, "en_retard");
+        assert!(r.reason.contains("2 jours"), "{}", r.reason);
+        // Terminé, en retard.
+        let r = jalon_risk(&RiskInput {
+            points_done: 21,
+            finished_on: Some("2026-12-16"),
+            ..base.clone()
+        });
+        assert_eq!(r.level, "termine");
+        assert!(r.reason.contains("1 jour après"), "{}", r.reason);
+        // Sans échéance, sans issue.
+        assert_eq!(
+            jalon_risk(&RiskInput {
+                due: None,
+                ..base.clone()
+            })
+            .level,
+            "sans_echeance"
+        );
+        assert_eq!(
+            jalon_risk(&RiskInput {
+                issues: 0,
+                ..base.clone()
+            })
+            .level,
+            "vide"
+        );
+        // Sans rythme : temps écoulé (7 jours sur 8) contre 29 % des points.
+        let r = jalon_risk(&RiskInput {
+            rates: None,
+            ..base.clone()
+        });
+        assert_eq!(r.level, "en_danger", "{}", r.reason);
+        let r = jalon_risk(&RiskInput {
+            rates: None,
+            today: "2026-12-09",
+            ..base
+        });
+        assert_eq!(r.level, "dans_les_temps", "{}", r.reason);
     }
 
     #[test]

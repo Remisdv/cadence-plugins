@@ -488,7 +488,11 @@ const projects: Record<string, ProjectView | null> = {
   "RemiSDV/cadence-plugins": null,
 };
 
-/** Roadmap simulée : trois jalons sur RemiSDV/cadence, sprints terminés, en cours et prévus. */
+/**
+ * Roadmap simulée : quatre jalons sur RemiSDV/cadence, sprints terminés, en cours et prévus. « Démo
+ * client » reproduit le cas de la cheffe de projet : ouvert depuis une semaine, échéance demain,
+ * 2 issues sur 7 faites → en danger.
+ */
 const jalonIssue = (
   number: number,
   title: string,
@@ -496,22 +500,72 @@ const jalonIssue = (
   points: number | null,
   priority: number | null,
   sprint: string | null,
-) => ({
+  extra: Partial<JalonView["issues"][number]> = {},
+): JalonView["issues"][number] => ({
   number,
   title,
   state,
-  status: state === "closed" ? ("done" as const) : ("todo" as const),
+  status: state === "closed" ? "done" : "todo",
   points,
   priority,
   sprint,
+  assignees: [],
+  closed_at: null,
+  ...extra,
 });
 
+const noRisk = { level: "dans_les_temps" as const, reason: "", days_left: null };
+
 const jalons: JalonView[] = [
+  {
+    id: "demo-client",
+    name: "Démo client",
+    description: "Montrer au client le tableau de bord et l'export PDF.",
+    start: day(-7),
+    due: day(1),
+    risk: noRisk,
+    status: "in_progress",
+    issues: [
+      jalonIssue(170, "Maquette du tableau de bord", "closed", 3, 1, "0.1.2", {
+        closed_at: `${day(-5)}T10:00:00Z`,
+        assignees: ["julie"],
+      }),
+      jalonIssue(171, "API des indicateurs", "closed", 5, 1, "0.1.2", {
+        closed_at: `${day(-2)}T16:00:00Z`,
+        assignees: ["RemiSDV"],
+      }),
+      jalonIssue(172, "Graphiques du tableau de bord", "open", 5, 1, "0.1.2", {
+        status: "doing",
+        assignees: ["julie"],
+      }),
+      jalonIssue(173, "Export PDF", "open", 5, 2, "0.1.2", {
+        status: "review",
+        assignees: ["marc"],
+      }),
+      jalonIssue(174, "Filtres par période", "open", 3, 2, "0.1.2", { assignees: ["marc"] }),
+      jalonIssue(175, "Jeu de données de démo", "open", 2, 2, "0.1.2"),
+      jalonIssue(176, "Répétition de la démo", "open", 1, 3, "0.1.2", { assignees: ["RemiSDV"] }),
+    ],
+    total: 7,
+    closed: 2,
+    points_total: 24,
+    points_done: 8,
+    unestimated: 0,
+    unplanned: 0,
+    sprints: ["0.1.2"],
+    start_on: day(-6),
+    end_on: day(8),
+    end_early: day(8),
+    end_late: day(8),
+  },
   {
     id: "connexion-github",
     name: "Connexion GitHub",
     description:
       "Se connecter à GitHub sans quitter Cadence : device flow, code d'appairage, jeton au trousseau.",
+    start: day(-34),
+    due: day(12),
+    risk: noRisk,
     status: "in_progress",
     issues: [
       jalonIssue(141, "Écran de connexion GitHub", "closed", 3, 0, "0.1.0"),
@@ -535,6 +589,9 @@ const jalons: JalonView[] = [
     id: "mvp-prive",
     name: "MVP privé",
     description: "Une première version utilisable par l'équipe : kanban, sprints et notifications.",
+    start: day(8),
+    due: day(30),
+    risk: noRisk,
     status: "planned",
     issues: [
       jalonIssue(158, "Déconnexion depuis les réglages", "open", 2, 2, "0.1.3"),
@@ -558,6 +615,7 @@ const jalons: JalonView[] = [
     id: "beta-publique",
     name: "Bêta publique",
     description: "",
+    risk: noRisk,
     status: "empty",
     issues: [],
     total: 0,
@@ -573,6 +631,40 @@ const jalons: JalonView[] = [
     end_late: null,
   },
 ];
+
+/** Même jugement que le serveur (`jalon_risk`), simplifié : SP restants contre le rythme. */
+function mockRisk(j: JalonView, today: string, low: number, avg: number): JalonView["risk"] {
+  const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+  const left = j.due ? days(today, j.due) : null;
+  const remaining = j.points_total - j.points_done;
+  const r = (level: JalonView["risk"]["level"], reason: string) => ({
+    level,
+    reason,
+    days_left: left,
+  });
+  if (j.total === 0) return r("vide", "Aucune issue reliée à ce jalon.");
+  if (remaining === 0) return r("termine", "Terminé.");
+  if (left === null) return r("sans_echeance", "Pas d'échéance fixée.");
+  if (left < 0) return r("en_retard", `Échéance dépassée de ${-left} jours.`);
+  const n = left + 1;
+  const plural = n > 1 ? "jours" : "jour";
+  if (remaining > Math.floor(avg * n))
+    return r(
+      "en_danger",
+      `Il reste ${remaining} SP en ${n} ${plural} : au rythme de l'équipe (${avg} SP/jour), environ ${Math.floor(avg * n)} SP peuvent être faits d'ici l'échéance.`,
+    );
+  if (j.end_on && j.end_on > j.due!)
+    return r("en_danger", `Fin estimée le ${j.end_on}, après l'échéance du ${j.due}.`);
+  if (remaining > Math.floor(low * n))
+    return r(
+      "a_surveiller",
+      `Il reste ${remaining} SP en ${n} ${plural} : faisable au rythme moyen, pas au plus bas récent (${low} SP/jour).`,
+    );
+  return r(
+    "dans_les_temps",
+    `Il reste ${remaining} SP en ${n} ${plural} : dans le rythme de l'équipe.`,
+  );
+}
 
 function roadmap(repo: string): RoadmapPlan {
   if (repo !== "RemiSDV/cadence") {
@@ -602,7 +694,7 @@ function roadmap(repo: string): RoadmapPlan {
       { version: "0.1.4", start_on: day(22), due_on: day(36), state: "planned", points: 19 },
       { version: "0.1.5", start_on: day(36), due_on: day(50), state: "planned", points: 12 },
     ],
-    jalons,
+    jalons: jalons.map((j) => ({ ...j, risk: mockRisk(j, day(0), 1.3, 1.6) })),
     unassigned: [
       { number: 163, title: "Export CSV des sprints", points: 3, priority: 4, milestone: null },
       { number: 164, title: "Thème clair", points: 5, priority: 5, milestone: null },
@@ -715,27 +807,76 @@ const designPage = (
 <div style="padding:14px;border-radius:12px;background:white;box-shadow:0 1px 3px #0002">🧻 Essuie-tout · 2</div>
 </main></body></html>`;
 
-/** Architecture simulée : web classique, l'API en couches (modèle REST). */
-const templates = archiTemplates as unknown as ArchiTemplate[];
+/** Architecture simulée : web classique, l'API NestJS avec son arborescence, une zone, une note. */
+const templates = (archiTemplates as unknown as ArchiTemplate[]).map((t) => ({
+  ...t,
+  technos: t.technos ?? [],
+  tree: t.tree ?? [],
+  zones: t.zones ?? [],
+  services: t.services ?? [],
+  links: t.links ?? [],
+}));
 const webSystem = templates.find((t) => t.id === "systeme-web-classique")!;
-const rest = templates.find((t) => t.id === "rest-couches")!;
+const nest = templates.find((t) => t.id === "nestjs")!;
 let architecture: Architecture | null = {
-  version: 1,
+  version: 2,
   services: webSystem.services.map((s) =>
     s.id === "api"
       ? {
           ...s,
           tech: "NestJS",
-          template: rest.id,
-          layers: rest.layers,
-          rules: rest.rules,
-          conventions: rest.conventions,
+          techno: "nestjs",
+          stack: ["typeorm", "jest", "swagger"],
+          template: nest.id,
+          tree: nest.tree,
+          rules: nest.rules,
+          conventions: nest.conventions,
         }
-      : { ...s, layers: s.layers ?? [], rules: s.rules ?? [], conventions: s.conventions ?? [] },
+      : { ...s, tree: s.tree ?? [], rules: s.rules ?? [], conventions: s.conventions ?? [] },
   ),
   links: webSystem.links,
+  zones: [{ id: "ovh", name: "Serveur OVH", x: -40, y: -40, w: 640, h: 440, color: "#3b82f6" }],
+  notes: [{ id: "note", text: "Les certificats HTTPS sont renouvelés par Certbot.", x: 0, y: 440 }],
   rules: webSystem.rules,
 };
+
+/** Fichiers réels simulés (dépôt RemiSDV/cadence). */
+const repoFiles = [
+  "apps/api/package.json",
+  "apps/api/src/main.ts",
+  "apps/api/src/app.module.ts",
+  "apps/api/src/users/users.module.ts",
+  "apps/api/src/users/users.controller.ts",
+  "apps/api/src/users/users.service.ts",
+  "apps/api/src/users/dto/create-user.dto.ts",
+  "apps/api/src/users/helpers/hash.ts",
+  "apps/api/src/orders/orders.module.ts",
+  "apps/api/src/orders/orders.controller.ts",
+  "apps/api/src/orders/orders.service.ts",
+  "apps/api/src/utils/date.ts",
+  "apps/web/src/main.tsx",
+  "apps/web/src/app/App.tsx",
+  "deploy/nginx/nginx.conf",
+];
+
+function architectureFiles(repo: string, path: string) {
+  const root = path.replace(/^\/+|\/+$/g, "");
+  const entries = new Set<string>();
+  for (const f of repoFiles) {
+    const rel = root ? (f.startsWith(`${root}/`) ? f.slice(root.length + 1) : null) : f;
+    if (rel === null) continue;
+    const parts = rel.split("/");
+    for (let i = 1; i < parts.length; i++) entries.add(`${parts.slice(0, i).join("/")}/`);
+    entries.add(rel);
+  }
+  return {
+    repo,
+    path: root,
+    branch: "release/0.1.2",
+    entries: [...entries].sort(),
+    truncated: false,
+  };
+}
 
 const startDefaults = { duration_days: 14, capacity: 20, first_version: "0.4.0" };
 
@@ -917,6 +1058,7 @@ const planningTools: MockHostOptions["tools"] = {
     source: { branch: "main", pull_request: null, url: null },
   }),
   architecture_templates: () => ({ templates }),
+  architecture_files: ({ repo, path }) => architectureFiles(repo as string, (path as string) ?? ""),
   architecture_save: ({ repo, architecture: next }) => {
     architecture = next as Architecture;
     return {
@@ -977,7 +1119,7 @@ const planningTools: MockHostOptions["tools"] = {
     );
     return { repo, designs };
   },
-  jalon_save: ({ repo, id, name, description, position }) => {
+  jalon_save: ({ repo, id, name, description, position, start, due }) => {
     let j = jalons.find((x) => x.id === id);
     if (!j) {
       j = {
@@ -991,6 +1133,8 @@ const planningTools: MockHostOptions["tools"] = {
       jalons.push(j);
     }
     Object.assign(j, { name, ...(description !== undefined ? { description } : {}) });
+    if (start !== undefined) j.start = (start as string) || null;
+    if (due !== undefined) j.due = (due as string) || null;
     if (position !== undefined) {
       jalons.splice(jalons.indexOf(j), 1);
       jalons.splice(Number(position), 0, j);

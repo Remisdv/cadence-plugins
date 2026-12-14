@@ -54,10 +54,10 @@ Les vues suivent le sélecteur de Cadence (`cadence.repos.selection()` / `onChan
 | Issues (`issues`)               | Pilotage       | table groupée façon Monday / Jira : arbre des catégories à gauche (domaine › catégorie, compteurs, filtre, « Gérer les catégories »), groupes repliables à la couleur du domaine (nombre, story points, répartition des états), regroupement par domaine, catégorie, état, version ou priorité et tri (priorité, roadmap, numéro, activité) dans le menu « Affichage », colonnes à afficher, recherche ; catégorie, état, étape et priorité modifiables dans la cellule (`update_issue`), un changement d'étape demandant une note historisée en commentaire ; mode « Tous les dépôts », « Nouvelle issue » (catégorie comprise, préremplie depuis « Ajouter une issue » d'un groupe), « Depuis un document », « Compléter » et « Implémenter » au survol |
 | Catégories (`categories`)       | Pilotage       | taxonomie du dépôt : domaines, catégories et pipelines livrés (masquables), catégories et domaines ajoutés par l'équipe (couleur, pipeline facultatif), enregistrés dans l'état partagé (`save_categories`) |
 | Issue (`issue`, cachée)         | —              | détail ouvert depuis les listes, le kanban, la Roadmap et les Versions : description et commentaires rendus, version, jalon, labels, estimation, priorité, PR liées ; « Implémenter », « Relire », « Compléter », « Ouvrir sur GitHub » |
-| Roadmap (`roadmap`)             | Planification  | jalons : frise sur les sprints passés et prévus, carte par jalon (avancement, fin estimée et fourchette, issues triées par priorité, sprint ou numéro), nouveau jalon, ranger des issues, « Proposer des issues », « Mettre dans le sprint en cours » (`sprint_issues` : confirmation, puis issues ajoutées et refusées) ; issues sans jalon |
+| Roadmap (`roadmap`)             | Planification  | Gantt des **projets** (un projet = un jalon côté données) : une ligne par projet, échelle jours / semaines / mois, barre du début à l'échéance (estimées en pointillé) remplie selon les issues faites, ligne « Sans projet » ; clic sur une ligne → détail à droite : dates, échéance dans N jours, avancement, fin estimée, issues (état, assignés, points, sprint), « Modifier », « Ranger des issues », « Proposer des issues », « Mettre dans le sprint en cours » (`sprint_issues`), ordre des projets ; « Nouveau projet » |
 | Planning (`planning`)           | Planification  | Gantt libre (étude, conception, développement, recette…) : phases, personnes, dépendances, avancement, jalons-dates ; glisser une barre ou ses bords, « Planifier avec l'IA » |
 | Versions (`versions`)           | Planification  | liste des versions ouvertes et livrées ; détail : KPI, portée, notes de version, PR, release, burndown, conditions de clôture, « Clôturer la version » (`update_milestone`) et « Préparer la release » |
-| Architecture (`architecture`)   | Conception     | système (services et liens, schéma automatique) puis couches d'un service (rôles, dépendances autorisées, règles, conventions) ; modèles prêts ; enregistrement par PR ; « Adapter le code » |
+| Architecture (`architecture`)   | Conception     | canvas (React Flow) : cartes de services avec logo de techno et technos secondaires, zones, notes, liens libres ; palette de technos ; en entrant dans une carte, arborescence cible du service comparée au dépôt (`architecture_files`), règles, conventions ; modèles prêts ; enregistrement par PR ; « Adapter le code » |
 | Designs (`designs`)             | Conception     | designs de Claude Design : ajout par lien claude.ai (import par l'IA), visionneuse des pages, « Créer des issues depuis ce design » |
 | Pull requests (`pull-requests`) | Code           | PR ouvertes / fermées, CI, revues, version (milestone ou branche cible `release/<version>`), +/−, issue liée (« Closes » ou branche `<type>/<n>-…`) ; détail (description, checks, revues, fichiers) et « Prête pour la revue » (`mark_pull_request_ready`)                                                     |
 | Dépôts suivis (`setup-depots`, cachée) | —       | dépôts suivis, dépôts du compte à suivre                                                                                                                                                               |
@@ -270,8 +270,18 @@ issues ; il s'atteint en un ou plusieurs sprints. Les jalons vivent dans l'issue
 l'ordre de la roadmap, une issue dans un seul jalon) : ni branche ni milestone, mais leur ordre
 nourrit les sprints (les issues du jalon de tête passent avant les autres, puis par priorité).
 
-L'écran Roadmap montre une frise (sprints terminés, en cours, puis prévus au rythme moyen) et une
-carte par jalon : avancement en story points, sprints concernés, **date de fin estimée** et sa
+Un jalon peut avoir un **début** et une **échéance** saisis par le chef de projet (`jalon_save`,
+`start` / `due`) ; sans eux, la frise prend les dates estimées et le signale (barre en pointillés).
+Le **risque** est calculé par le serveur (`risk` : `level`, `reason`, `days_left`) : *en retard*
+après l'échéance, *en danger* si les story points restants dépassent ce que le rythme moyen permet
+d'ici là (ou si la fin estimée tombe après), *à surveiller* au rythme le plus bas, sinon *dans les
+temps* ; sans historique de rythme, il compare le temps écoulé à l'avancement.
+
+L'écran Roadmap appelle les jalons des **projets** et les montre en Gantt (échelle jours, semaines
+ou mois, comme le Planning) : une ligne par projet, sa barre du début à l'échéance remplie selon les
+issues faites. Le risque n'y est pas affiché (il reste dans la réponse de `roadmap` pour l'IA). Un
+clic sur une ligne ouvre le détail du projet à droite : ses issues (état, assignés, points,
+sprint), l'avancement, l'échéance (« dans 3 jours »), la **date de fin estimée** et sa
 **fourchette** (rythmes du meilleur et du moins bon des trois derniers sprints ; ±40 % sans
 historique, ±25 % après un sprint). La prévision rejoue le remplissage du moteur (ordre des
 jalons, priorité, dépendances, capacité) sur les issues sans version ; un jalon finit avec le sprint qui prend sa
@@ -294,14 +304,25 @@ issues, et « Implémenter » s'y réfère pour les écrans.
 
 ## Architecture
 
-L'écran Architecture décrit le projet à deux niveaux : le **système** (services — proxy, front,
-back, worker, base, cache, file, service externe — et leurs liens, dessinés automatiquement en
-colonnes de l'entrée vers les données), puis, en cliquant sur un service, son **intérieur** :
-couches (controller, service, DTO, repository…), emplacement du code de chacune, couches qu'elle
-peut utiliser (toute autre dépendance est un écart), règles et conventions. Des **modèles** prêts
-s'appliquent au système (web classique, API + cache + tâches, microservices) ou à un service (API
-REST en couches, hexagonale, NestJS, Spring Boot, Express, FastAPI, Django, React par
-fonctionnalités, Next.js, Tauri) puis s'ajustent par formulaires.
+L'écran Architecture est un **canvas** (React Flow, `@xyflow/react`) : des **cartes** de services
+(nature — proxy, front, back, worker, base, cache, file, service externe… —, techno principale avec
+son logo, technos secondaires en pastilles, couleur, dossier), des **zones** (un serveur, un
+cluster : déplacer une zone emporte ce qu'elle contient), des **notes** et des **liens** libres
+entre cartes, avec un libellé. La palette propose plus de 600 technos de dev et de data par
+catégorie ; les logos viennent de simple-icons (CC0) et devicon (MIT), générés dans
+`ui/src/technos/logos.generated.ts` (`pnpm gen:technos`) et chargés à la demande : rien ne passe
+par le réseau, la CSP de l'iframe est respectée.
+
+En entrant dans une carte, on voit son **arborescence cible** : dossiers et fichiers avec leur rôle
+(`src/<module>/controllers/` — « reçoit les requêtes HTTP »…), `<nom>` et `*` valant un segment,
+`**` toute profondeur. Elle est comparée au dossier réel du service (`architecture_files`, lu sur la
+branche de l'architecture) : éléments présents, manquants, et dossiers hors plan à ajouter au plan.
+Des **modèles** prêts s'appliquent au système (web classique, API + cache + tâches, microservices,
+data) ou à un service (REST en couches, hexagonale, NestJS, Spring Boot, ASP.NET Core, Express,
+FastAPI, Django, Flask, Laravel, Symfony, Rails, Go, React, Next.js, Angular, Vue, Nuxt, SvelteKit,
+Tauri, Flutter, dbt, Airflow, Python data, Spark, ML) ; le modèle proposé suit la techno de la
+carte. Le format est en version 2 (`version: 2`) ; l'ancien format par couches est converti à la
+lecture (couches → arborescence, `uses` → règles « X n'utilise que : … »).
 
 L'architecture vit dans le dépôt : `architecture/architecture.json` (source) et
 `architecture/ARCHITECTURE.md` (généré, schéma Mermaid lisible sur GitHub). « Enregistrer » commite
@@ -309,7 +330,7 @@ les deux fichiers sur une branche `archi/…` et ouvre la PR (réutilisée tant 
 l'écran lit la PR ouverte en priorité. « Implémenter » suit l'architecture et vérifie son diff
 avant la PR ; « Adapter le code » (skill `adapter-architecture`) audite le code, liste les écarts,
 puis après accord refactore dans une PR ou crée des issues. Outils : `architecture_get`,
-`architecture_templates`, `architecture_save`.
+`architecture_templates`, `architecture_files`, `architecture_save`.
 
 ## Depuis le chat
 

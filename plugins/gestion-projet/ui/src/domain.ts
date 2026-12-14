@@ -492,6 +492,25 @@ export interface JalonIssue {
   priority: number | null;
   /** Sprint qui l'a livrée, la porte ou devrait la prendre. */
   sprint: string | null;
+  assignees?: string[];
+  closed_at?: string | null;
+}
+
+export type RiskLevel =
+  | "vide"
+  | "termine"
+  | "sans_echeance"
+  | "dans_les_temps"
+  | "a_surveiller"
+  | "en_danger"
+  | "en_retard";
+
+/** Risque d'un jalon : story points restants contre rythme de l'équipe. */
+export interface JalonRisk {
+  level: RiskLevel;
+  reason: string;
+  /** Jours avant l'échéance (0 : aujourd'hui ; négatif : dépassée). */
+  days_left: number | null;
 }
 
 export type JalonStatus = "empty" | "planned" | "in_progress" | "done";
@@ -501,6 +520,10 @@ export interface JalonView {
   id: string;
   name: string;
   description: string;
+  /** Début et échéance fixés par la cheffe de projet (AAAA-MM-JJ). */
+  start?: string | null;
+  due?: string | null;
+  risk: JalonRisk;
   status: JalonStatus;
   issues: JalonIssue[];
   total: number;
@@ -581,30 +604,37 @@ export interface DesignDetail {
   message?: string;
 }
 
-/* ---------- Architecture ---------- */
+/* ---------- Architecture (canvas) ---------- */
 
-export interface ArchiLayer {
-  id: string;
-  name: string;
-  /** Emplacement du code de la couche. */
+/** Dossier (terminé par `/`) ou fichier de l'arborescence cible d'un service. */
+export interface ArchiTreeEntry {
+  /** Relatif au dossier du service ; `<nom>` : un dossier quelconque, `*`, `**`. */
   path: string;
   role: string;
-  /** Couches qu'elle peut utiliser (identifiants). */
-  uses: string[];
 }
 
+/** Carte du canvas : service, base, file… avec sa techno principale et ses technos secondaires. */
 export interface ArchiService {
   id: string;
   name: string;
   /** proxy, frontend, backend, worker, database, cache, queue, external, autre. */
   kind: string;
+  /** Techno principale en clair (« NestJS »). */
   tech: string;
+  /** Identifiant du catalogue (`nestjs`) ; absent : carte personnalisée. */
+  techno?: string | null;
+  /** Technos secondaires : identifiants du catalogue ou libellés libres. */
+  stack?: string[];
+  /** Couleur d'une carte personnalisée (`#rrggbb`). */
+  color?: string | null;
   path: string;
   description: string;
   template?: string | null;
-  layers: ArchiLayer[];
+  tree: ArchiTreeEntry[];
   rules: string[];
   conventions: string[];
+  x: number;
+  y: number;
 }
 
 export interface ArchiLink {
@@ -613,10 +643,29 @@ export interface ArchiLink {
   label: string;
 }
 
+export interface ArchiZone {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color?: string | null;
+}
+
+export interface ArchiNote {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+}
+
 export interface Architecture {
   version: number;
   services: ArchiService[];
   links: ArchiLink[];
+  zones?: ArchiZone[];
+  notes?: ArchiNote[];
   rules: string[];
 }
 
@@ -634,19 +683,31 @@ export interface ArchitectureResponse {
   markdown?: string | null;
 }
 
-/** Modèle prêt : système complet ou intérieur d'un service. */
+/** `architecture_files` : fichiers réels du dossier d'un service. */
+export interface ArchitectureFiles {
+  repo: string;
+  path: string;
+  branch: string;
+  /** Relatifs au dossier, dossiers terminés par `/`. */
+  entries: string[];
+  truncated: boolean;
+}
+
+/** Modèle prêt : système complet ou arborescence d'un service. */
 export interface ArchiTemplate {
   id: string;
   name: string;
   scope: "system" | "service";
   description: string;
+  /** Technos du catalogue auxquelles un modèle de service convient. */
+  technos: string[];
   kind: string;
-  tech: string;
-  layers: ArchiLayer[];
+  tree: ArchiTreeEntry[];
   rules: string[];
   conventions: string[];
   services: ArchiService[];
   links: ArchiLink[];
+  zones: ArchiZone[];
 }
 
 /* ---------- Planning (Gantt) ---------- */

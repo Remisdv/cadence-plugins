@@ -33,7 +33,7 @@ contexte.
 | `gestion-projet__get_repository` | branche par défaut (`default_branch`), sprints automatiques (`sprints.release_branch`, `sprints.current_version`) |
 | `gestion-projet__get_issue` | description, critères d'acceptation, type (`type/*`), commentaires |
 | `gestion-projet__list_designs` | designs du projet (Claude Design) : référence visuelle des écrans |
-| `gestion-projet__architecture_get` | architecture à suivre : services, couches, dépendances autorisées, règles, conventions |
+| `gestion-projet__architecture_get` | architecture à suivre : services, arborescence cible (dossiers et rôles), règles, conventions |
 | `gestion-projet__update_issue` | passer l'issue en `status: "doing"` puis `"review"` |
 | `gestion-projet__create_pull_request` | ouvrir la PR en brouillon (`draft: true`) |
 | `gestion-projet__add_comment` | lier la PR dans l'issue, résumer le travail |
@@ -70,8 +70,9 @@ deviner. Ne modifie pas ces documents.
    la PR. Établis un plan court : approche, fichiers à toucher.
 
    **Architecture.** Lis l'architecture (`architecture_get`, ou `architecture/ARCHITECTURE.md` du
-   worktree) : place chaque fichier dans la couche prévue, à l'emplacement prévu, n'utilise que les
-   couches autorisées (`uses`), applique les règles et conventions du service. Si l'issue demande
+   worktree) : place chaque fichier dans le dossier prévu par l'arborescence cible du service (`tree` :
+   `<nom>` et `*` = un segment, `**` = toute profondeur), respecte ses règles (dont les dépendances
+   autorisées) et ses conventions. Si l'issue demande
    quelque chose que l'architecture ne prévoit pas, suis l'esprit le plus proche et signale-le
    dans la PR (« Points à relire »).
 
@@ -109,7 +110,7 @@ deviner. Ne modifie pas ces documents.
    - Passe l'issue en cours : `update_issue` avec `status: "doing"`.
 3. **Implémentation** dans le worktree.
 4. **Conformité.** Avant de commiter, relis ton diff contre l'architecture : fichiers dans les
-   bonnes couches, imports autorisés seulement, règles et conventions respectées. Corrige les
+   bons dossiers de l'arborescence cible, imports autorisés par les règles, conventions respectées. Corrige les
    écarts ; ceux que tu laisses (code existant, hors périmètre) vont dans la PR, section
    « Architecture ».
 5. **Tests.** Lance le build et les tests pertinents du dépôt (ceux des parties touchées au

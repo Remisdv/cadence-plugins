@@ -31,7 +31,7 @@ fusionnes rien.
 | `gestion-projet__get_pull_request` | description, checks, revues, fichiers |
 | `gestion-projet__get_pull_request_diff` | patchs par fichier (un fichier avec `file`) |
 | `gestion-projet__get_issue` | issue liée : critères d'acceptation |
-| `gestion-projet__architecture_get` | couches, dépendances autorisées, règles, conventions |
+| `gestion-projet__architecture_get` | arborescence cible des services (dossiers et rôles), règles, conventions |
 | `gestion-projet__list_designs` | design d'un écran concerné |
 | `cadence__repo_checkout` | worktree (`{ "repo", "task": "revue-<numéro>" }`) pour lancer build et tests |
 | `gestion-projet__review_pull_request` | publier la revue (`APPROVE`, `REQUEST_CHANGES`, `COMMENT`, `comments` sur des lignes) |
@@ -50,8 +50,8 @@ fusionnes rien.
    ```
 3. **Vérifier** :
    - chaque critère d'acceptation : rempli, partiel ou absent ;
-   - architecture : fichiers dans les bonnes couches, dépendances autorisées seulement, règles et
-     conventions ;
+   - architecture : fichiers aux emplacements de l'arborescence cible, règles (dont les
+     dépendances autorisées) et conventions ;
    - correction : bugs, cas limites, erreurs non gérées, sécurité (secrets, injections, droits) ;
    - tests : présents pour le comportement ajouté ; lance build et tests dans le worktree et note
      le résultat ; état de la CI (`get_pull_request`).

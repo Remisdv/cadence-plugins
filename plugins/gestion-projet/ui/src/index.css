@@ -1,3 +1,36 @@
 @import "@cadence/ui/globals.css";
 
 @source "./";
+
+/* Canvas d'architecture (React Flow) aux couleurs de Cadence. */
+.archi-canvas .react-flow {
+  --xy-background-color: var(--color-bg);
+  --xy-background-pattern-dots-color-default: var(--color-line2);
+  --xy-edge-stroke-default: var(--color-tx3);
+  --xy-edge-stroke-width-default: 1.5;
+  --xy-edge-stroke-selected-default: var(--color-clay);
+  --xy-connectionline-stroke-default: var(--color-clay);
+  --xy-edge-label-background-color-default: var(--color-panel);
+  --xy-edge-label-color-default: var(--color-tx2);
+  --xy-minimap-background-color-default: var(--color-panel);
+  --xy-minimap-mask-background-color-default: color-mix(in srgb, var(--color-bg) 70%, transparent);
+  --xy-node-boxshadow-selected-default: none;
+  --xy-selection-background-color-default: color-mix(in srgb, var(--color-clay) 10%, transparent);
+  --xy-selection-border-default: 1px dashed var(--color-clay);
+  --xy-resize-background-color-default: var(--color-clay);
+}
+.archi-canvas .react-flow__edge-textbg {
+  stroke: var(--color-line);
+}
+.archi-canvas .react-flow__edge-text {
+  font-size: 11px;
+}
+.archi-canvas .react-flow__minimap {
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.archi-canvas .react-flow__node-card,
+.archi-canvas .react-flow__node-note {
+  border-radius: 10px;
+}

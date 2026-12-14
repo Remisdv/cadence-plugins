@@ -26,8 +26,9 @@
 //! - Designs (Claude Design) : `list_designs`, `get_design`, `design_add`, `design_update`,
 //!   `design_delete` ; fichiers dans le dépôt sous `design/<id>`, registre dans l'issue d'état.
 //! - Planning (Gantt) : `planning_get`, `planning_save` (issue cachée `cadence/planning`).
-//! - Architecture : `architecture_get`, `architecture_templates`, `architecture_save` (fichiers
-//!   `architecture/` du dépôt, modifiés par une branche `archi/…` et une PR).
+//! - Architecture : `architecture_get`, `architecture_templates`, `architecture_files`,
+//!   `architecture_save` (canvas de cartes et arborescences cibles, fichiers `architecture/` du
+//!   dépôt, modifiés par une branche `archi/…` et une PR).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
@@ -625,6 +626,11 @@ pub struct JalonSaveParams {
     pub description: Option<String>,
     /// Rang dans la roadmap, à partir de 0 ; absent : à la fin (nouveau) ou inchangé.
     pub position: Option<u32>,
+    /// Début du jalon (AAAA-MM-JJ) ; chaîne vide : retiré ; absent : inchangé.
+    pub start: Option<String>,
+    /// Échéance du jalon (AAAA-MM-JJ, dernier jour inclus) ; chaîne vide : retirée ; absente :
+    /// inchangée.
+    pub due: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -711,10 +717,20 @@ pub struct PlanningSaveParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ArchitectureFilesParams {
+    /// Dépôt `owner/name` parmi les dépôts suivis.
+    pub repo: String,
+    /// Dossier du service dans le dépôt (`apps/api`) ; vide : racine du dépôt.
+    #[serde(default)]
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ArchitectureSaveParams {
     /// Dépôt `owner/name` parmi les dépôts suivis.
     pub repo: String,
-    /// Architecture complète (services, liens, couches, règles) : elle remplace la précédente.
+    /// Architecture complète (cartes avec positions, technos et arborescences, liens, zones,
+    /// notes, règles) : elle remplace la précédente.
     pub architecture: crate::architecture::Architecture,
     /// Résumé de la modification (message de commit et titre de PR).
     pub message: String,
@@ -3278,7 +3294,7 @@ impl GestionProjet {
     }
 
     #[tool(
-        description = "Crée ou modifie un jalon de la roadmap (nom clair, objectif, rang). Un jalon regroupe des issues réalisées en un ou plusieurs sprints ; il sert à l'affichage de la roadmap (ni branche ni milestone).",
+        description = "Crée ou modifie un jalon de la roadmap (nom clair, objectif, rang, début et échéance). Un jalon regroupe des issues réalisées en un ou plusieurs sprints ; la roadmap le place de son début à son échéance et juge son risque (story points restants contre rythme de l'équipe). Ni branche ni milestone.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true)
     )]
     async fn jalon_save(&self, Parameters(p): Parameters<JalonSaveParams>) -> ToolResult {
@@ -3305,6 +3321,8 @@ impl GestionProjet {
                                     name: name.clone(),
                                     description: String::new(),
                                     issues: vec![],
+                                    start: None,
+                                    due: None,
                                 });
                                 state.jalons.len() - 1
                             }
@@ -3313,6 +3331,24 @@ impl GestionProjet {
                         jalon.name = name.clone();
                         if let Some(d) = &p.description {
                             jalon.description = d.trim().to_string();
+                        }
+                        if let Some(d) = &p.start {
+                            jalon.start = (!d.trim().is_empty()).then(|| d.trim().to_string());
+                        }
+                        if let Some(d) = &p.due {
+                            jalon.due = (!d.trim().is_empty()).then(|| d.trim().to_string());
+                        }
+                        for (label, date) in [("début", &jalon.start), ("échéance", &jalon.due)] {
+                            if let Some(d) = date
+                                && !crate::sprint::is_date(d)
+                            {
+                                bail!("Date de {label} invalide : « {d} » (attendu AAAA-MM-JJ).");
+                            }
+                        }
+                        if let (Some(a), Some(b)) = (&jalon.start, &jalon.due)
+                            && a > b
+                        {
+                            bail!("Le début du jalon ({a}) est après son échéance ({b}).");
                         }
                         saved = jalon.id.clone();
                         let at = p
@@ -3586,7 +3622,7 @@ impl GestionProjet {
     }
 
     #[tool(
-        description = "Architecture du projet, à suivre en codant : services (proxy, front, back, base…) et leurs liens, puis pour chaque service ses couches (controller, service, DTO, repository…), les couches que chacune peut utiliser, ses règles et conventions. Lue dans `architecture/architecture.json` (branche de la PR d'architecture ouverte, sinon la base) ; aussi lisible en Markdown dans `architecture/ARCHITECTURE.md` du worktree.",
+        description = "Architecture du projet, à suivre en codant : cartes (services, bases, files… avec leur techno principale, leurs technos secondaires et leur dossier), liens entre cartes, zones, notes, puis pour chaque service son arborescence cible (dossiers et fichiers, avec ce qui va où : contrôleurs, DTO…), ses règles et conventions. Lue dans `architecture/architecture.json` (branche de la PR d'architecture ouverte, sinon la base) ; aussi lisible en Markdown dans `architecture/ARCHITECTURE.md` du worktree.",
         annotations(read_only_hint = true)
     )]
     async fn architecture_get(&self, Parameters(p): Parameters<RepoParams>) -> ToolResult {
@@ -3602,7 +3638,7 @@ impl GestionProjet {
     }
 
     #[tool(
-        description = "Modèles d'architecture prêts à appliquer : systèmes complets (web classique, API + cache + tâches, microservices) et intérieurs de service (API REST en couches, hexagonale, NestJS, Spring Boot, Express, FastAPI, Django, React par fonctionnalités, Next.js, Tauri).",
+        description = "Modèles d'architecture prêts à appliquer : systèmes complets (web classique, API + cache + tâches, microservices, plateforme data) et arborescences de service par techno (API REST en couches, hexagonale, NestJS, Spring Boot, ASP.NET Core, Express, FastAPI, Django, Flask, Laravel, Symfony, Rails, Go, React, Next.js, Angular, Vue, Nuxt, SvelteKit, Tauri, Flutter, dbt, Airflow, Python data, Spark, ML).",
         annotations(read_only_hint = true)
     )]
     async fn architecture_templates(&self, Parameters(_): Parameters<Empty>) -> ToolResult {
@@ -3610,16 +3646,34 @@ impl GestionProjet {
     }
 
     #[tool(
-        description = "Enregistre l'architecture complète du dépôt : commit de architecture/architecture.json et du ARCHITECTURE.md généré sur une branche archi/… et pull request (réutilisée tant qu'elle est ouverte). Vérifie identifiants, natures de service, liens et couches. Une IA ne l'appelle qu'après accord explicite de l'utilisateur.",
+        description = "Fichiers et dossiers réels d'un service (`path` = son dossier) sur la branche de base du code (release du sprint en cours, sinon branche par défaut), chemins relatifs au dossier, dossiers terminés par `/` (node_modules, build… ignorés). Sert à comparer le code à l'arborescence cible.",
+        annotations(read_only_hint = true)
+    )]
+    async fn architecture_files(&self, Parameters(p): Parameters<ArchitectureFilesParams>) -> ToolResult {
+        respond(
+            async {
+                let repo = self.repo(&p.repo)?;
+                let path = p.path.trim().trim_matches('/').to_string();
+                let (branch, entries, truncated) = self.read_service_files(&repo, &path).await?;
+                Ok(json!({ "repo": repo, "path": path, "branch": branch, "entries": entries, "truncated": truncated }))
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Enregistre l'architecture complète du dépôt : commit de architecture/architecture.json et du ARCHITECTURE.md généré sur une branche archi/… et pull request (réutilisée tant qu'elle est ouverte). Vérifie identifiants, natures, liens, zones et chemins des arborescences. Garder les positions (x, y) lues avec architecture_get. Une IA ne l'appelle qu'après accord explicite de l'utilisateur.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = false)
     )]
     async fn architecture_save(&self, Parameters(p): Parameters<ArchitectureSaveParams>) -> ToolResult {
         respond(
             async {
                 let repo = self.repo(&p.repo)?;
-                crate::architecture::validate(&p.architecture)?;
-                let source = self.save_architecture(&repo, &p.architecture, &p.message).await?;
-                Ok(json!({ "repo": repo, "source": source, "architecture": p.architecture }))
+                let mut architecture = p.architecture;
+                crate::architecture::normalize(&mut architecture);
+                crate::architecture::validate(&architecture)?;
+                let source = self.save_architecture(&repo, &architecture, &p.message).await?;
+                Ok(json!({ "repo": repo, "source": source, "architecture": architecture }))
             }
             .await,
         )
@@ -3739,7 +3793,7 @@ mod tests {
         GestionProjet::new(&env).unwrap()
     }
 
-    fn text(r: &CallToolResult) -> String {
+    pub(super) fn text(r: &CallToolResult) -> String {
         format!("{:?}", r.content)
     }
 
@@ -3938,6 +3992,7 @@ mod tests {
             "planning_save",
             "architecture_get",
             "architecture_templates",
+            "architecture_files",
             "architecture_save",
             "get_pull_request_diff",
             "review_pull_request",
@@ -4039,6 +4094,7 @@ mod tests {
                                 | "sprint_backlog"
                                 | "roadmap"
                                 | "architecture_templates"
+                                | "architecture_files"
                                 | "docs_list"
                                 | "docs_read"
                                 | "docs_search"
@@ -4073,6 +4129,7 @@ mod tests {
             "roadmap",
             "planning_get",
             "architecture_templates",
+            "architecture_files",
         ] {
             assert_eq!(hint(name).read_only_hint, Some(true), "{name}");
         }
@@ -4299,6 +4356,8 @@ mod tests {
                 name: "  ".into(),
                 description: None,
                 position: None,
+                start: None,
+                due: None,
             }))
             .await
             .unwrap();
@@ -5800,6 +5859,92 @@ mod documents {
             .await
             .unwrap();
         assert_eq!(r.is_error, Some(true));
+    }
+
+    #[tokio::test]
+    async fn dates_jalons_and_judges_their_risk() {
+        let (s, _fake) = super::tests::crm().await;
+        let save = |start: Option<&str>, due: Option<&str>| JalonSaveParams {
+            repo: CRM.into(),
+            id: Some("v1-crm-ecoles".into()),
+            name: "V1 CRM écoles".into(),
+            description: None,
+            position: None,
+            start: start.map(str::to_string),
+            due: due.map(str::to_string),
+        };
+        let r = s
+            .jalon_save(Parameters(save(Some("2026-12-20"), Some("2026-12-10"))))
+            .await
+            .unwrap();
+        assert!(
+            super::tests::text(&r).contains("après son échéance"),
+            "{}",
+            super::tests::text(&r)
+        );
+        let r = s
+            .jalon_save(Parameters(save(None, Some("10/12/2026"))))
+            .await
+            .unwrap();
+        assert!(
+            super::tests::text(&r).contains("invalide"),
+            "{}",
+            super::tests::text(&r)
+        );
+        data(
+            &s.jalon_save(Parameters(save(Some("2020-01-01"), Some("2020-01-31"))))
+                .await
+                .unwrap(),
+        );
+        let plan = data(
+            &s.roadmap(Parameters(RepoParams { repo: CRM.into() }))
+                .await
+                .unwrap(),
+        );
+        let v1 = &plan["jalons"][0];
+        assert_eq!(v1["start"], "2020-01-01");
+        assert_eq!(v1["due"], "2020-01-31");
+        assert_eq!(v1["risk"]["level"], "en_retard", "{}", v1["risk"]);
+        assert!(v1["issues"][0]["assignees"].is_array());
+        // Chaîne vide : la date est retirée, les autres champs restent.
+        data(&s.jalon_save(Parameters(save(Some(""), None))).await.unwrap());
+        let plan = data(
+            &s.roadmap(Parameters(RepoParams { repo: CRM.into() }))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(plan["jalons"][0]["start"], Value::Null);
+        assert_eq!(plan["jalons"][0]["due"], "2020-01-31");
+    }
+
+    #[tokio::test]
+    async fn lists_the_real_files_of_a_service() {
+        let (s, fake) = super::tests::crm().await;
+        fake.lock().unwrap().push_files(&[
+            ("apps/api/src/main.ts", b"x"),
+            ("apps/api/src/users/users.controller.ts", b"x"),
+            ("apps/api/node_modules/a/index.js", b"x"),
+            ("README.md", b"# CRM"),
+        ]);
+        let r = data(
+            &s.architecture_files(Parameters(ArchitectureFilesParams {
+                repo: CRM.into(),
+                path: "/apps/api/".into(),
+            }))
+            .await
+            .unwrap(),
+        );
+        assert_eq!(r["path"], "apps/api");
+        assert_eq!(
+            r["entries"],
+            json!([
+                "src/",
+                "src/main.ts",
+                "src/users/",
+                "src/users/users.controller.ts"
+            ])
+        );
+        assert_eq!(r["truncated"], false);
     }
 
     #[tokio::test]

@@ -1,26 +1,21 @@
 /**
- * Roadmap par jalons : un jalon est un objectif nommé (« MVP privé », « Bêta publique ») réalisé
- * en un ou plusieurs sprints. Les jalons vivent dans l'issue d'état partagée et leur ordre décide
- * du remplissage des sprints : les issues du premier jalon passent avant celles du suivant, puis
- * celles sans jalon ; la priorité ne départage qu'à l'intérieur d'un même rang (même ordre que le
- * carnet du sprint). La frise place chaque jalon sur les sprints terminés, en cours et prévus ; sa
- * date de fin est celle du sprint qui prend sa dernière issue ouverte, au rythme moyen, avec une
- * fourchette (meilleur et moins bon rythme récents) qui se resserre avec l'historique. Les issues
- * d'un jalon se trient par priorité (leur ordre de remplissage dans le jalon), par sprint ou par
- * numéro ; un clic ouvre leur détail. « Mettre dans le sprint en cours » ajoute d'un coup les
- * issues ouvertes d'un jalon au sprint en cours, après confirmation, et dit ce qui a été ajouté ou
- * refusé.
+ * Roadmap en Gantt, comme le Planning : une ligne par **projet** (un ensemble d'issues ; un
+ * « jalon » côté données et outils), une barre de son début à son échéance (dates saisies, sinon
+ * estimées au rythme des sprints, en pointillé) remplie selon les issues faites ; échelle jour,
+ * semaine ou mois. Un clic sur une ligne ouvre le détail à droite : où en est le projet, ses
+ * issues (assignés, faite ou pas), et tout ce qui le modifie (dates, ranger des issues, « Proposer
+ * des issues », « Mettre dans le sprint en cours »). Dernière ligne : les issues sans projet.
+ * L'ordre des projets décide toujours du remplissage des sprints.
  * Données : `roadmap` ; modifications : `jalon_save`, `jalon_delete`, `jalon_issues`,
  * `sprint_issues`.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cadence, isCadenceError } from "@cadence/plugin-sdk";
 import {
   Badge,
   Button,
   Callout,
   Card,
-  CardHeader,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -30,14 +25,15 @@ import {
   Input,
   ProgressBar,
   Select,
+  StatusDot,
   Textarea,
   cn,
 } from "@cadence/ui";
 import {
-  priorityInfo,
+  issueStatuses,
+  type JalonIssue,
   type JalonView,
   type RoadmapPlan,
-  type RoadmapSprint,
   type SprintIssuesResult,
 } from "../domain";
 import {
@@ -46,29 +42,31 @@ import {
   NoRepos,
   PageHeader,
   RepoHeading,
+  SegmentedTabs,
   SelectionLabel,
   TextLink,
   ToolError,
   openIssue,
 } from "../components";
+import { AvatarStack } from "../AssigneePicker";
+import { addDays, dayWidth, daysBetween, isWeekend, monthBands, ticks, type Zoom } from "../gantt";
 import { jalonSorts, sortIssues, sortJalonIssues, type JalonSort } from "../issues";
-import {
-  compareVersions,
-  estimateRange,
-  formatDate,
-  formatDecimal,
-  formatPercent,
-  jalonSpan,
-  jalonStatusMeta,
-  plural,
-} from "../planning";
+import { compareVersions, estimateRange, formatDate, plural } from "../planning";
+import { progressOf, projectBar, relativeDays, roadmapRange } from "../roadmap";
 import { useSelection } from "../useRepos";
 import { useTool } from "../useTool";
+
+const zooms: { id: Zoom; label: string }[] = [
+  { id: "day", label: "Jours" },
+  { id: "week", label: "Semaines" },
+  { id: "month", label: "Mois" },
+];
 
 export function RoadmapView() {
   const { repos, repo, shown, ready, error } = useSelection();
   const [tick, setTick] = useState(0);
-  const [sort, setSort] = useState<JalonSort>("priority");
+  const [zoom, setZoom] = useState<Zoom>("week");
+  const [creating, setCreating] = useState<string | null>(null);
   return (
     <div className="flex h-full flex-col">
       <PageHeader
@@ -76,20 +74,12 @@ export function RoadmapView() {
         title="Roadmap"
         subtitle={repos && <SelectionLabel repo={repo} count={shown.length} />}
       >
-        <Badge tone="neutral">Un jalon = un ou plusieurs sprints</Badge>
-        <Select
-          size="sm"
-          aria-label="Trier les issues des jalons"
-          value={sort}
-          onChange={(e) => setSort(e.target.value as JalonSort)}
-          className="w-auto"
-        >
-          {jalonSorts.map((s) => (
-            <option key={s.id} value={s.id}>
-              Tri : {s.label}
-            </option>
-          ))}
-        </Select>
+        <SegmentedTabs items={zooms} value={zoom} onChange={setZoom} label="Échelle" />
+        {repo && (
+          <Button size="sm" variant="primary" icon="plus" onClick={() => setCreating(repo)}>
+            Nouveau projet
+          </Button>
+        )}
         <Button
           size="sm"
           variant="ghost"
@@ -105,7 +95,16 @@ export function RoadmapView() {
         {repos && repos.length === 0 && <NoRepos />}
         <div className="flex flex-col gap-8">
           {shown.map((r) => (
-            <RepoRoadmap key={r} repo={r} heading={!repo} refreshKey={String(tick)} sort={sort} />
+            <RepoRoadmap
+              key={r}
+              repo={r}
+              heading={!repo}
+              refreshKey={String(tick)}
+              zoom={zoom}
+              creating={creating === r}
+              onCreate={() => setCreating(r)}
+              onCreateDone={() => setCreating(null)}
+            />
           ))}
         </div>
       </main>
@@ -113,7 +112,7 @@ export function RoadmapView() {
   );
 }
 
-/** Appelle un outil de jalon puis recharge la roadmap ; l'erreur est rendue en français. */
+/** Appelle un outil de projet puis recharge la roadmap ; l'erreur est rendue en français. */
 function useJalonAction(onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -137,21 +136,31 @@ type Editing =
   | { kind: "issues"; jalon: JalonView }
   | { kind: "sprint"; jalon: JalonView; version: string };
 
+/** Ligne choisie : un projet (son id), ou les issues sans projet. */
+const UNASSIGNED = "__sans-projet__";
+
 function RepoRoadmap({
   repo,
   heading,
   refreshKey,
-  sort,
+  zoom,
+  creating,
+  onCreate,
+  onCreateDone,
 }: {
   repo: string;
   heading: boolean;
   refreshKey: string;
-  sort: JalonSort;
+  zoom: Zoom;
+  creating: boolean;
+  onCreate: () => void;
+  onCreateDone: () => void;
 }) {
   const { data, error, loading, reload } = useTool<RoadmapPlan>("roadmap", { repo }, refreshKey);
   const plan = data?.repo === repo ? data : null;
   const action = useJalonAction(reload);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const current = plan?.started
     ? (plan.sprints.find((s) => s.state === "current")?.version ?? null)
     : null;
@@ -166,66 +175,91 @@ function RepoRoadmap({
       .catch((e: unknown) => cadence.notify(isCadenceError(e) ? e.message : String(e), "error"));
   const closeAndReload = () => {
     setEditing(null);
+    onCreateDone();
     reload();
   };
 
   let body: ReactNode;
   if (error) body = <ToolError message={error.message} className="mb-0" />;
   else if (!plan) body = loading ? <Loading label="Calcul de la roadmap…" /> : null;
-  else
+  else if (plan.jalons.length === 0 && plan.unassigned.length === 0)
     body = (
-      <div className="flex flex-col gap-4">
-        <Summary plan={plan} onNew={() => setEditing({ kind: "jalon", jalon: null })} />
+      <EmptyCard icon="roadmap" title="Aucun projet pour l'instant">
+        Un projet regroupe les issues d'un objectif (« MVP privé », « Bêta publique ») : fixez son
+        début et son échéance, la roadmap le place sur le calendrier et montre son avancement.
+        Créez-en un avec « Nouveau projet », ou laissez le skill « Créer des issues depuis un
+        document » ranger les issues qu'il crée.
+      </EmptyCard>
+    );
+  else {
+    const index = plan.jalons.findIndex((j) => j.id === selected);
+    const jalon = index >= 0 ? plan.jalons[index]! : null;
+    body = (
+      <div className="flex flex-col gap-3">
         {action.error && <Callout tone="danger">{action.error}</Callout>}
-        {plan.jalons.length === 0 ? (
-          <EmptyCard icon="roadmap" title="Aucun jalon pour l'instant">
-            Un jalon regroupe les issues d'un objectif (« MVP privé », « Bêta publique ») et
-            s'atteint en un ou plusieurs sprints : la roadmap estime sa date de fin au rythme réel
-            de l'équipe. Créez-en un avec « Nouveau jalon », ou laissez le skill « Créer des issues
-            depuis un document » ranger les issues qu'il crée.
-          </EmptyCard>
-        ) : (
-          <>
-            {plan.sprints.length > 0 && <Timeline plan={plan} />}
-            {plan.jalons.map((j, i) => (
-              <JalonCard
-                key={j.id}
-                repo={repo}
-                sort={sort}
-                jalon={j}
-                today={plan.today}
-                started={plan.started}
-                first={i === 0}
-                last={i === plan.jalons.length - 1}
-                busy={action.busy}
-                onEdit={() => setEditing({ kind: "jalon", jalon: j })}
-                onAddIssues={() => setEditing({ kind: "issues", jalon: j })}
-                onRemoveIssue={(n) =>
-                  void action.run("jalon_issues", { repo, id: j.id, remove: [n] })
-                }
-                onMove={(by) => move(j, by)}
-                onPropose={() => void propose(j)}
-                currentSprint={current}
-                onToSprint={() =>
-                  current && setEditing({ kind: "sprint", jalon: j, version: current })
-                }
-              />
-            ))}
-          </>
+        {!plan.started && plan.jalons.every((j) => !j.start && !j.due) && (
+          <p className="text-caption text-tx3">
+            Donnez des dates aux projets dans leur détail, ou démarrez les sprints pour les estimer.{" "}
+            <TextLink onClick={() => void cadence.navigate("sprint")}>Démarrer le projet</TextLink>
+          </p>
         )}
-        {plan.unassigned.length > 0 && <Unassigned plan={plan} />}
+        <div className="flex items-start gap-4">
+          <div className="min-w-0 grow">
+            <RoadmapGantt
+              plan={plan}
+              zoom={zoom}
+              selected={selected}
+              onSelect={(id) => setSelected((s) => (s === id ? null : id))}
+            />
+          </div>
+          {jalon && (
+            <ProjectPanel
+              key={jalon.id}
+              repo={repo}
+              jalon={jalon}
+              today={plan.today}
+              started={plan.started}
+              first={index === 0}
+              last={index === plan.jalons.length - 1}
+              busy={action.busy}
+              currentSprint={current}
+              onClose={() => setSelected(null)}
+              onEdit={() => setEditing({ kind: "jalon", jalon })}
+              onAddIssues={() => setEditing({ kind: "issues", jalon })}
+              onRemoveIssue={(n) =>
+                void action.run("jalon_issues", { repo, id: jalon.id, remove: [n] })
+              }
+              onMove={(by) => move(jalon, by)}
+              onPropose={() => void propose(jalon)}
+              onToSprint={() => current && setEditing({ kind: "sprint", jalon, version: current })}
+            />
+          )}
+          {selected === UNASSIGNED && (
+            <UnassignedPanel plan={plan} onClose={() => setSelected(null)} />
+          )}
+        </div>
       </div>
     );
+  }
 
   return (
     <section>
-      {heading && <RepoHeading repo={repo} />}
+      {heading && (
+        <RepoHeading repo={repo}>
+          <Button size="xs" variant="secondary" icon="plus" onClick={onCreate}>
+            Nouveau projet
+          </Button>
+        </RepoHeading>
+      )}
       {body}
-      {editing?.kind === "jalon" && (
+      {(creating || editing?.kind === "jalon") && (
         <JalonDialog
           repo={repo}
-          jalon={editing.jalon}
-          onClose={() => setEditing(null)}
+          jalon={editing?.kind === "jalon" ? editing.jalon : null}
+          onClose={() => {
+            setEditing(null);
+            onCreateDone();
+          }}
           onSaved={closeAndReload}
         />
       )}
@@ -251,319 +285,432 @@ function RepoRoadmap({
   );
 }
 
-/** Fin estimée de tout le travail ouvert, rythme, issues sans jalon. */
-function Summary({ plan, onNew }: { plan: RoadmapPlan; onNew: () => void }) {
-  const end = plan.end
-    ? estimateRange(plan.end.on, plan.end.early, plan.end.late, plan.today)
-    : null;
+const ROW = 38;
+const HEADER = 46;
+const LABEL = 260;
+
+const shortDate = new Intl.DateTimeFormat("fr-FR", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+const fmt = (iso: string) => shortDate.format(new Date(`${iso.slice(0, 10)}T12:00:00Z`));
+
+/**
+ * Le Gantt : graduations du zoom (mois, puis jours, lundis ou mois), une ligne par projet avec sa
+ * barre remplie selon les issues faites, puis la ligne des issues sans projet.
+ */
+function RoadmapGantt({
+  plan,
+  zoom,
+  selected,
+  onSelect,
+}: {
+  plan: RoadmapPlan;
+  zoom: Zoom;
+  selected: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const dw = dayWidth[zoom];
+  const range = useMemo(() => roadmapRange(plan, zoom), [plan, zoom]);
+  const width = range.days * dw;
+  const x = (iso: string) => daysBetween(range.start, iso) * dw;
+  const scroller = useRef<HTMLDivElement>(null);
+  const rows = plan.jalons.length + (plan.unassigned.length > 0 ? 1 : 0);
+
+  // Ouvre la vue sur aujourd'hui (au chargement et à chaque changement d'échelle).
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollLeft = Math.max(0, daysBetween(range.start, plan.today) * dw - 160);
+  }, [range.start, plan.today, dw]);
+
+  const todayX = x(plan.today);
+  const bands = zoom === "month" ? [] : monthBands(range.start, range.days);
+  const marks = ticks(range.start, range.days, zoom);
+
   return (
-    <Card className="flex flex-wrap items-center gap-x-6 gap-y-2.5 px-[15px] py-3">
-      {plan.started ? (
-        <>
-          <div className="flex flex-col">
-            <span className="text-caption text-tx3">Fin estimée du travail ouvert</span>
-            <span className="text-body font-semibold">
-              {end?.date ?? "—"}
-              {end?.range && (
-                <span className="ml-2 text-caption font-normal text-tx3">{end.range}</span>
-              )}
-            </span>
-          </div>
-          {plan.rates && (
-            <div className="flex flex-col">
-              <span className="text-caption text-tx3">Rythme de l'équipe</span>
-              <span className="mono text-body-sm text-tx2">
-                {formatDecimal(plan.rates.avg)} SP / jour
-                <span className="text-tx3">
-                  {" "}
-                  ({formatDecimal(plan.rates.low)} – {formatDecimal(plan.rates.high)})
-                </span>
-              </span>
+    <Card className="overflow-hidden p-0">
+      <div ref={scroller} className="overflow-x-auto">
+        <div className="relative" style={{ width: LABEL + width, height: HEADER + rows * ROW }}>
+          {/* En-tête : mois puis graduations. */}
+          <div
+            className="sticky top-0 z-20 flex border-b border-line bg-panel"
+            style={{ height: HEADER }}
+          >
+            <div
+              className="sticky left-0 z-30 flex shrink-0 items-end border-r border-line bg-panel px-3 pb-1.5 text-caption text-tx3"
+              style={{ width: LABEL }}
+            >
+              {plural(plan.jalons.length, "projet")}
             </div>
-          )}
-        </>
-      ) : (
-        <span className="text-body-sm text-tx3">
-          Les dates apparaissent dès que les sprints sont démarrés.{" "}
-          <TextLink onClick={() => void cadence.navigate("sprint")}>Démarrer le projet</TextLink>
-        </span>
-      )}
-      <div className="grow" />
-      {plan.unassigned.length > 0 && (
-        <span className="text-caption text-tx3">
-          {plural(plan.unassigned.length, "issue ouverte sans jalon", "issues ouvertes sans jalon")}
-        </span>
-      )}
-      <Button size="sm" variant="primary" icon="plus" onClick={onNew}>
-        Nouveau jalon
-      </Button>
-    </Card>
-  );
-}
-
-const COLUMN = 104;
-const LABEL = 180;
-
-/** Frise : une colonne par sprint (terminé, en cours, prévu), une barre par jalon. */
-function Timeline({ plan }: { plan: RoadmapPlan }) {
-  const sprints = plan.sprints;
-  const width = sprints.length * COLUMN;
-  return (
-    <Card className="px-[15px] py-3.5">
-      <CardHeader
-        title="Frise des jalons"
-        actions={
-          <span className="text-caption text-tx3">
-            sprints de {plural(plan.duration_days ?? 14, "jour")} · prévision au rythme moyen
-          </span>
-        }
-      />
-      <div className="mt-3 overflow-x-auto pb-1">
-        <div style={{ width: LABEL + width }} className="flex flex-col gap-1.5">
-          <div className="flex">
-            <div style={{ width: LABEL }} className="shrink-0" />
-            {sprints.map((s) => (
-              <SprintColumn key={s.version} sprint={s} today={plan.today} />
-            ))}
-          </div>
-          {plan.jalons.map((j) => {
-            const span = jalonSpan(j, sprints);
-            const meta = jalonStatusMeta[j.status];
-            return (
-              <div key={j.id} className="flex items-center">
+            <div className="relative" style={{ width }}>
+              {bands.map((b) => (
                 <div
-                  style={{ width: LABEL }}
-                  className="shrink-0 truncate pr-3 text-body-sm text-tx2"
-                  title={j.name}
+                  key={b.offset}
+                  className="absolute top-0 truncate border-l border-line px-1.5 pt-1 text-tiny font-medium text-tx2"
+                  style={{ left: b.offset * dw, width: b.days * dw }}
                 >
-                  {j.name}
+                  {b.label}
                 </div>
-                <div className="relative h-7" style={{ width }}>
-                  {span && (
-                    <div
+              ))}
+              {marks.map((t) => (
+                <div
+                  key={t.offset}
+                  className={cn(
+                    "absolute bottom-1 truncate px-1 text-micro",
+                    t.major ? "font-medium text-tx2" : "text-tx3",
+                    zoom === "day" && "text-center",
+                  )}
+                  style={{
+                    left: t.offset * dw,
+                    width: zoom === "day" ? dw : zoom === "week" ? 7 * dw : 30 * dw,
+                  }}
+                >
+                  {t.label}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Fond : week-ends, graduations, aujourd'hui. */}
+          <div
+            className="pointer-events-none absolute"
+            style={{ left: LABEL, top: HEADER, width, height: rows * ROW }}
+          >
+            {zoom !== "month" &&
+              Array.from({ length: range.days }, (_, i) => i)
+                .filter((i) => isWeekend(addDays(range.start, i)))
+                .map((i) => (
+                  <div
+                    key={i}
+                    className="absolute inset-y-0 bg-p2"
+                    style={{ left: i * dw, width: dw }}
+                  />
+                ))}
+            {marks.map((t) => (
+              <div
+                key={t.offset}
+                className={cn(
+                  "absolute inset-y-0 border-l",
+                  t.major ? "border-line2" : "border-line",
+                )}
+                style={{ left: t.offset * dw }}
+              />
+            ))}
+            {todayX >= 0 && todayX <= width && (
+              <div
+                className="absolute inset-y-0 z-10 w-0.5 bg-clay"
+                style={{ left: todayX + (zoom === "day" ? dw / 2 : 0) }}
+                title={`Aujourd'hui, ${fmt(plan.today)}`}
+              />
+            )}
+          </div>
+
+          {/* Une ligne par projet. */}
+          {plan.jalons.map((j, i) => {
+            const bar = projectBar(j);
+            const progress = progressOf(j);
+            const active = selected === j.id;
+            const dates = bar
+              ? `${fmt(bar.start)} → ${fmt(bar.end)}${bar.estimated ? " (estimé)" : ""}`
+              : "sans dates";
+            return (
+              <div
+                key={j.id}
+                className={cn("absolute flex items-center", active && "bg-clay-d/40")}
+                style={{ top: HEADER + i * ROW, height: ROW, width: LABEL + width }}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelect(j.id)}
+                  aria-pressed={active}
+                  className={cn(
+                    "sticky left-0 z-20 flex h-full shrink-0 flex-col justify-center border-r border-b border-line px-3 text-left hover:bg-p2",
+                    active ? "bg-p2" : "bg-panel",
+                  )}
+                  style={{ width: LABEL }}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
                       className={cn(
-                        "absolute inset-y-0.5 flex items-center overflow-hidden rounded-control border px-2 text-tiny font-medium whitespace-nowrap",
-                        meta.bar,
+                        "min-w-0 grow truncate text-body-sm font-medium",
+                        active ? "text-clay" : "text-tx",
+                      )}
+                    >
+                      {j.name}
+                    </span>
+                    <span className="mono shrink-0 text-tiny text-tx3">
+                      {j.closed}/{j.total}
+                    </span>
+                  </span>
+                  <span className="truncate text-micro text-tx3">{dates}</span>
+                </button>
+                <div className="relative h-full grow border-b border-line">
+                  {bar ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelect(j.id)}
+                      className={cn(
+                        "absolute top-[8px] flex h-[22px] items-center overflow-hidden rounded-[6px] border text-left",
+                        bar.estimated && "border-dashed",
+                        active && "ring-2 ring-clay",
                       )}
                       style={{
-                        left: span.from * COLUMN + 2,
-                        width: (span.to - span.from + 1) * COLUMN - 4,
+                        left: x(bar.start) + 1,
+                        width: Math.max(dw, (daysBetween(bar.start, bar.end) + 1) * dw - 2),
+                        borderColor: "var(--color-blue)",
+                        background: "color-mix(in srgb, var(--color-blue) 12%, transparent)",
                       }}
-                      title={`${j.name} · ${meta.label}`}
+                      title={`${j.name} · ${dates} · ${j.closed}/${plural(j.total, "issue")} faites (${progress} %)`}
                     >
-                      {j.end_on ? formatDate(j.end_on, plan.today) : meta.label}
-                    </div>
+                      <span
+                        className="absolute inset-y-0 left-0"
+                        style={{
+                          width: `${progress}%`,
+                          background: "color-mix(in srgb, var(--color-blue) 42%, transparent)",
+                        }}
+                      />
+                      <span className="relative truncate px-1.5 text-[11px] font-medium text-tx">
+                        {j.closed}/{j.total} · {progress} %
+                      </span>
+                    </button>
+                  ) : (
+                    <span
+                      className="absolute top-[11px] text-caption text-tx3"
+                      style={{ left: Math.max(8, todayX + 8) }}
+                    >
+                      Sans dates : ouvrez le projet pour en fixer.
+                    </span>
                   )}
                 </div>
               </div>
             );
           })}
+
+          {/* Issues sans projet. */}
+          {plan.unassigned.length > 0 && (
+            <div
+              className={cn("absolute flex items-center", selected === UNASSIGNED && "bg-p2")}
+              style={{ top: HEADER + plan.jalons.length * ROW, height: ROW, width: LABEL + width }}
+            >
+              <button
+                type="button"
+                onClick={() => onSelect(UNASSIGNED)}
+                aria-pressed={selected === UNASSIGNED}
+                className={cn(
+                  "sticky left-0 z-20 flex h-full shrink-0 items-center gap-2 border-r border-line px-3 text-left hover:bg-p2",
+                  selected === UNASSIGNED ? "bg-p2" : "bg-panel",
+                )}
+                style={{ width: LABEL }}
+              >
+                <span className="min-w-0 grow truncate text-body-sm text-tx2 italic">
+                  Sans projet
+                </span>
+                <span className="mono shrink-0 text-tiny text-tx3">{plan.unassigned.length}</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </Card>
   );
 }
 
-function SprintColumn({ sprint, today }: { sprint: RoadmapSprint; today: string }) {
-  return (
-    <div
-      style={{ width: COLUMN }}
-      className={cn(
-        "flex shrink-0 flex-col border-l px-2 py-1",
-        sprint.state === "current" ? "border-clay" : "border-line",
-        sprint.state === "planned" && "border-dashed",
-      )}
-    >
-      <span
-        className={cn(
-          "mono text-caption",
-          sprint.state === "current"
-            ? "text-clay"
-            : sprint.state === "done"
-              ? "text-tx3"
-              : "text-tx2",
-        )}
-      >
-        {sprint.version}
-      </span>
-      <span className="text-micro text-tx3">→ {formatDate(sprint.due_on, today)}</span>
-    </div>
-  );
-}
+/** État d'une issue en toutes lettres : « fait », « en cours »… */
+const statusLabel = (i: JalonIssue) =>
+  i.state === "closed" ? "fait" : issueStatuses[i.status].label.toLowerCase();
 
-function JalonCard({
+/**
+ * Détail d'un projet, à droite du Gantt : dates et échéance, avancement, issues (état, assignés,
+ * points), et les actions qui le modifient.
+ */
+function ProjectPanel({
   repo,
-  sort,
   jalon,
   today,
   started,
   first,
   last,
   busy,
+  currentSprint,
+  onClose,
   onEdit,
   onAddIssues,
   onRemoveIssue,
   onMove,
   onPropose,
-  currentSprint,
   onToSprint,
 }: {
   repo: string;
-  sort: JalonSort;
   jalon: JalonView;
   today: string;
   started: boolean;
   first: boolean;
   last: boolean;
   busy: boolean;
+  /** Version du sprint en cours ; `null` : sprints pas démarrés ou aucun en cours. */
+  currentSprint: string | null;
+  onClose: () => void;
   onEdit: () => void;
   onAddIssues: () => void;
   onRemoveIssue: (n: number) => void;
   onMove: (by: number) => void;
   onPropose: () => void;
-  /** Version du sprint en cours ; `null` : sprints pas démarrés ou aucun en cours. */
-  currentSprint: string | null;
   onToSprint: () => void;
 }) {
-  const meta = jalonStatusMeta[jalon.status];
+  const [sort, setSort] = useState<JalonSort | "status">("status");
+  const bar = projectBar(jalon);
+  const progress = progressOf(jalon);
+  const done = jalon.status === "done";
   // Pour une issue ouverte, `sprint` égal au sprint en cours veut dire qu'elle y est déjà.
   const toSprint = jalon.issues.filter((i) => i.state === "open" && i.sprint !== currentSprint);
-  const progress = jalon.points_total
-    ? Math.round((jalon.points_done / jalon.points_total) * 100)
-    : 0;
   const end = estimateRange(jalon.end_on, jalon.end_early, jalon.end_late, today);
-  let when: string;
-  if (jalon.status === "done") when = end.date ? `atteint le ${end.date}` : "atteint";
-  else if (!started) when = "dates après le démarrage des sprints";
-  else if (jalon.status === "empty") when = "aucune issue";
-  else if (!end.date) when = "pas encore planifiable";
-  else when = `fin estimée le ${end.date}`;
+  const daysLeft = jalon.due ? daysBetween(today, jalon.due) : null;
+  const issues =
+    sort === "status"
+      ? [...jalon.issues].sort(
+          (a, b) =>
+            Number(a.state === "closed") - Number(b.state === "closed") ||
+            statusRank(a) - statusRank(b) ||
+            a.number - b.number,
+        )
+      : sortJalonIssues(jalon.issues, sort, compareVersions);
+  const unassigned = jalon.issues.filter(
+    (i) => i.state === "open" && (i.assignees ?? []).length === 0,
+  ).length;
 
   return (
-    <Card className="flex flex-col gap-3 px-[15px] py-3.5">
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
-        <div className="flex min-w-0 grow flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-display text-title-sm font-semibold">{jalon.name}</h3>
-            <Badge tone={meta.tone} dot>
-              {meta.label}
-            </Badge>
-          </div>
-          {jalon.description && (
-            <p className="max-w-[760px] text-body-sm leading-[1.6] text-tx2">{jalon.description}</p>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            size="xs"
-            variant="quiet"
-            iconOnly
-            icon="chevronDown"
-            className="rotate-180"
-            aria-label="Monter le jalon"
-            disabled={first || busy}
-            onClick={() => onMove(-1)}
-          />
-          <Button
-            size="xs"
-            variant="quiet"
-            iconOnly
-            icon="chevronDown"
-            aria-label="Descendre le jalon"
-            disabled={last || busy}
-            onClick={() => onMove(1)}
-          />
-          <Button size="xs" variant="ghost" icon="settings" onClick={onEdit}>
-            Modifier
-          </Button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <div className="flex min-w-[220px] flex-1 flex-col gap-1">
-          <ProgressBar
-            value={progress}
-            tone={meta.progress}
-            height={4}
-            label={`Avancement ${jalon.name}`}
-          />
-          <span className="text-micro text-tx3">
-            {formatPercent(progress)} · {jalon.points_done} / {jalon.points_total} SP ·{" "}
-            {jalon.closed} / {plural(jalon.total, "issue")}
+    <Card className="sticky top-0 flex max-h-[calc(100vh-140px)] w-[420px] shrink-0 flex-col overflow-hidden p-0">
+      <div className="flex items-start gap-2 border-b border-line px-[15px] py-3">
+        <div className="flex min-w-0 grow flex-col gap-0.5">
+          <h3 className="truncate font-display text-title-sm font-semibold" title={jalon.name}>
+            {jalon.name}
+          </h3>
+          <span className="text-caption text-tx3">
+            {bar
+              ? `${formatDate(bar.start, today)} → ${formatDate(bar.end, today)}${bar.estimated ? " (dates estimées)" : ""}`
+              : "Sans dates"}
+            {daysLeft !== null && !done && (
+              <span className={cn(daysLeft >= 0 && daysLeft <= 3 && "font-semibold text-tx")}>
+                {" · "}
+                {daysLeft < 0
+                  ? `échéance passée (${relativeDays(daysLeft)})`
+                  : `échéance ${relativeDays(daysLeft)}`}
+              </span>
+            )}
           </span>
         </div>
-        <div className="flex flex-col">
-          <span className="text-body-sm text-tx">{when}</span>
-          {end.range && jalon.status !== "done" && (
-            <span className="text-caption text-tx3">{end.range}</span>
+        <Button size="xs" variant="ghost" icon="settings" onClick={onEdit}>
+          Modifier
+        </Button>
+        <Button
+          size="xs"
+          variant="quiet"
+          iconOnly
+          icon="close"
+          aria-label="Fermer le détail"
+          onClick={onClose}
+        />
+      </div>
+
+      <div className="flex min-h-0 grow flex-col gap-3 overflow-y-auto px-[15px] py-3">
+        {jalon.description && (
+          <p className="text-body-sm leading-[1.6] text-tx2">{jalon.description}</p>
+        )}
+
+        <div className="flex flex-col gap-1">
+          <ProgressBar value={progress} height={5} label={`Avancement ${jalon.name}`} />
+          <span className="text-caption text-tx2">
+            {jalon.closed} / {plural(jalon.total, "issue")} faites · {progress} %
+            {jalon.points_total > 0 && (
+              <span className="text-tx3">
+                {" "}
+                · {jalon.points_done} / {jalon.points_total} SP
+              </span>
+            )}
+          </span>
+          {started && !done && end.date && (
+            <span className="text-caption text-tx3">
+              Fin estimée le {end.date}
+              {end.range && ` (${end.range})`}
+            </span>
+          )}
+          {unassigned > 0 && (
+            <span className="text-caption text-amber">
+              {plural(unassigned, "issue ouverte sans assigné", "issues ouvertes sans assigné")}
+            </span>
           )}
         </div>
-        {jalon.sprints.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1">
-            {jalon.sprints.map((v) => (
-              <Badge key={v} mono tone="clay" icon="tag">
-                {v}
-              </Badge>
+
+        <div className="flex items-center gap-2">
+          <span className="text-caption font-semibold tracking-wide text-tx3 uppercase">
+            Issues
+          </span>
+          <div className="grow" />
+          <Select
+            size="sm"
+            aria-label="Trier les issues du projet"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as JalonSort | "status")}
+            className="w-auto"
+          >
+            <option value="status">Tri : État</option>
+            {jalonSorts.map((s) => (
+              <option key={s.id} value={s.id}>
+                Tri : {s.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        {issues.length === 0 ? (
+          <p className="text-body-sm text-tx3">
+            Aucune issue : rangez-en avec « Ranger des issues » ou demandez-en à l'IA.
+          </p>
+        ) : (
+          <div className="divide-y divide-line rounded-control border border-line">
+            {issues.map((i) => (
+              <div key={i.number} className="group flex items-center gap-2 px-2.5 py-1.5">
+                <StatusDot tone={i.state === "closed" ? "green" : issueStatuses[i.status].dot} />
+                <div className="flex min-w-0 grow flex-col">
+                  <button
+                    type="button"
+                    onClick={() => openIssue({ repo, number: i.number })}
+                    title={i.title}
+                    className={cn(
+                      "truncate text-left text-body-sm hover:text-clay",
+                      i.state === "closed" ? "text-tx3 line-through" : "text-tx",
+                    )}
+                  >
+                    {i.title}
+                  </button>
+                  <span className="text-micro text-tx3">
+                    <span className="mono">#{i.number}</span> · {statusLabel(i)}
+                    {i.points !== null && ` · ${i.points} SP`}
+                    {i.sprint && ` · sprint ${i.sprint}`}
+                  </span>
+                </div>
+                {(i.assignees ?? []).length > 0 ? (
+                  <AvatarStack logins={i.assignees ?? []} size={20} />
+                ) : (
+                  <span className="shrink-0 text-micro text-tx3">non assignée</span>
+                )}
+                <Button
+                  size="xs"
+                  variant="quiet"
+                  iconOnly
+                  icon="close"
+                  aria-label={`Retirer #${i.number} du projet`}
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  disabled={busy}
+                  onClick={() => onRemoveIssue(i.number)}
+                />
+              </div>
             ))}
           </div>
         )}
       </div>
 
-      {(jalon.unplanned > 0 || jalon.unestimated > 0) && started && jalon.status !== "done" && (
-        <p className="text-caption text-amber">
-          {[
-            jalon.unestimated > 0 &&
-              `${plural(jalon.unestimated, "issue non estimée", "issues non estimées")} (comptées 3 SP)`,
-            jalon.unplanned > 0 &&
-              `${plural(jalon.unplanned, "issue hors prévision", "issues hors prévision")} (dépendance non planifiée)`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      )}
-
-      {jalon.issues.length > 0 && (
-        <div className="divide-y divide-line rounded-control border border-line">
-          {sortJalonIssues(jalon.issues, sort, compareVersions).map((i) => (
-            <div key={i.number} className="group flex items-center gap-2.5 px-2.5 py-1.5">
-              <span className={cn("flex", i.state === "closed" ? "text-green" : "text-tx3")}>
-                <Icon name={i.state === "closed" ? "check" : "issue"} size={13} />
-              </span>
-              <span className="mono w-[38px] shrink-0 text-tiny text-tx3">#{i.number}</span>
-              <button
-                type="button"
-                onClick={() => openIssue({ repo, number: i.number })}
-                title="Ouvrir le détail"
-                className={cn(
-                  "min-w-0 grow truncate text-left text-body-sm hover:text-clay",
-                  i.state === "closed" ? "text-tx3 line-through" : "text-tx",
-                )}
-              >
-                {i.title}
-              </button>
-              {i.priority !== null && (
-                <Badge tone={priorityInfo(i.priority).tone}>{priorityInfo(i.priority).label}</Badge>
-              )}
-              {i.points !== null && <Badge mono>{i.points} SP</Badge>}
-              <span className="mono w-[44px] shrink-0 text-right text-tiny text-tx3">
-                {i.sprint ?? ""}
-              </span>
-              <Button
-                size="xs"
-                variant="quiet"
-                iconOnly
-                icon="close"
-                aria-label={`Retirer #${i.number} du jalon`}
-                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                disabled={busy}
-                onClick={() => onRemoveIssue(i.number)}
-              />
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-[15px] py-2.5">
         <Button size="xs" variant="secondary" icon="plus" onClick={onAddIssues}>
           Ranger des issues
         </Button>
@@ -576,39 +723,76 @@ function JalonCard({
             variant="ghost"
             icon="tag"
             disabled={busy}
-            title={`Ajouter les issues ouvertes du jalon au sprint ${currentSprint}`}
+            title={`Ajouter les issues ouvertes du projet au sprint ${currentSprint}`}
             onClick={onToSprint}
           >
             Mettre dans le sprint en cours
           </Button>
         )}
+        <div className="grow" />
+        <Button
+          size="xs"
+          variant="quiet"
+          iconOnly
+          icon="chevronDown"
+          className="rotate-180"
+          aria-label="Monter le projet (passe plus tôt dans les sprints)"
+          title="Monter : ses issues passent plus tôt dans les sprints"
+          disabled={first || busy}
+          onClick={() => onMove(-1)}
+        />
+        <Button
+          size="xs"
+          variant="quiet"
+          iconOnly
+          icon="chevronDown"
+          aria-label="Descendre le projet"
+          title="Descendre : ses issues passent plus tard dans les sprints"
+          disabled={last || busy}
+          onClick={() => onMove(1)}
+        />
       </div>
     </Card>
   );
 }
 
-function Unassigned({ plan }: { plan: RoadmapPlan }) {
+/** Ordre des états ouverts : en revue, en cours, à faire, puis le reste. */
+const statusRank = (i: JalonIssue) =>
+  ({ review: 0, doing: 1, todo: 2 })[i.status as "review" | "doing" | "todo"] ?? 3;
+
+/** Les issues ouvertes qui ne sont dans aucun projet. */
+function UnassignedPanel({ plan, onClose }: { plan: RoadmapPlan; onClose: () => void }) {
   return (
-    <Card className="px-[15px] py-3.5">
-      <CardHeader
-        title="Sans jalon"
-        actions={
+    <Card className="sticky top-0 flex max-h-[calc(100vh-140px)] w-[420px] shrink-0 flex-col overflow-hidden p-0">
+      <div className="flex items-center gap-2 border-b border-line px-[15px] py-3">
+        <div className="flex min-w-0 grow flex-col gap-0.5">
+          <h3 className="font-display text-title-sm font-semibold">Sans projet</h3>
           <span className="text-caption text-tx3">
-            {plural(plan.unassigned.length, "issue ouverte", "issues ouvertes")}
+            {plural(plan.unassigned.length, "issue ouverte", "issues ouvertes")} · à ranger depuis
+            le détail d'un projet
           </span>
-        }
-      />
-      <div className="mt-2 flex flex-wrap gap-1.5">
+        </div>
+        <Button
+          size="xs"
+          variant="quiet"
+          iconOnly
+          icon="close"
+          aria-label="Fermer le détail"
+          onClick={onClose}
+        />
+      </div>
+      <div className="min-h-0 grow divide-y divide-line overflow-y-auto">
         {sortIssues(plan.unassigned, "priority").map((i) => (
           <button
             type="button"
             key={i.number}
             onClick={() => openIssue({ repo: plan.repo, number: i.number })}
-            className="inline-flex max-w-[320px] items-center gap-1.5 rounded-badge bg-p3 px-2 py-0.5 text-caption text-tx2 hover:text-tx"
+            className="flex w-full items-center gap-2 px-[15px] py-1.5 text-left hover:bg-p2"
             title={i.title}
           >
-            <span className="mono text-tx3">#{i.number}</span>
-            <span className="truncate">{i.title}</span>
+            <span className="mono w-[38px] shrink-0 text-tiny text-tx3">#{i.number}</span>
+            <span className="min-w-0 grow truncate text-body-sm text-tx">{i.title}</span>
+            {i.points !== null && <Badge mono>{i.points} SP</Badge>}
           </button>
         ))}
       </div>
@@ -616,7 +800,7 @@ function Unassigned({ plan }: { plan: RoadmapPlan }) {
   );
 }
 
-/** Nouveau jalon ou modification : nom, objectif ; suppression. */
+/** Nouveau projet ou modification : nom, objectif, début et échéance ; suppression. */
 function JalonDialog({
   repo,
   jalon,
@@ -630,6 +814,8 @@ function JalonDialog({
 }) {
   const [name, setName] = useState(jalon?.name ?? "");
   const [description, setDescription] = useState(jalon?.description ?? "");
+  const [start, setStart] = useState(jalon?.start ?? "");
+  const [due, setDue] = useState(jalon?.due ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { busy, error, run } = useJalonAction(onSaved);
   const save = () =>
@@ -638,11 +824,13 @@ function JalonDialog({
       ...(jalon ? { id: jalon.id } : {}),
       name: name.trim(),
       description: description.trim(),
+      start,
+      due,
     });
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} width={560}>
-      <DialogHeader title={jalon ? "Modifier le jalon" : "Nouveau jalon"} icon="roadmap" />
+      <DialogHeader title={jalon ? "Modifier le projet" : "Nouveau projet"} icon="roadmap" />
       <DialogBody className="flex flex-col gap-4">
         <Field
           label="Nom"
@@ -660,7 +848,7 @@ function JalonDialog({
         <Field
           label="Objectif"
           htmlFor="jalon-objectif"
-          hint="ce que le jalon permet, en une ou deux phrases"
+          hint="ce que le projet permet, en une ou deux phrases"
         >
           <Textarea
             id="jalon-objectif"
@@ -669,6 +857,32 @@ function JalonDialog({
             onChange={(e) => setDescription(e.target.value)}
           />
         </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Début" htmlFor="jalon-debut">
+            <Input
+              id="jalon-debut"
+              size="md"
+              type="date"
+              value={start}
+              max={due || undefined}
+              onChange={(e) => setStart(e.target.value)}
+            />
+          </Field>
+          <Field label="Échéance" htmlFor="jalon-echeance" hint="dernier jour inclus">
+            <Input
+              id="jalon-echeance"
+              size="md"
+              type="date"
+              value={due}
+              min={start || undefined}
+              onChange={(e) => setDue(e.target.value)}
+            />
+          </Field>
+        </div>
+        <p className="text-caption leading-[1.5] text-tx3">
+          Sans dates, la roadmap place le projet sur ses dates estimées au rythme des sprints.
+          L'ordre des projets décide de l'ordre de remplissage des sprints.
+        </p>
         {error && <Callout tone="danger">{error}</Callout>}
       </DialogBody>
       <DialogFooter>
@@ -684,7 +898,7 @@ function JalonDialog({
             </Button>
           ) : (
             <Button variant="quiet" size="md" onClick={() => setConfirmDelete(true)}>
-              Supprimer le jalon
+              Supprimer le projet
             </Button>
           ))}
         <div className="grow" />
@@ -692,7 +906,7 @@ function JalonDialog({
           Annuler
         </Button>
         <Button variant="primary" size="md" disabled={busy || name.trim() === ""} onClick={save}>
-          {jalon ? "Enregistrer" : "Créer le jalon"}
+          {jalon ? "Enregistrer" : "Créer le projet"}
         </Button>
       </DialogFooter>
     </Dialog>
@@ -700,7 +914,7 @@ function JalonDialog({
 }
 
 /**
- * « Mettre dans le sprint en cours » : confirme les issues ouvertes du jalon à ajouter, appelle
+ * « Mettre dans le sprint en cours » : confirme les issues ouvertes du projet à ajouter, appelle
  * `sprint_issues`, puis dit ce qui a été ajouté et ce que le serveur a refusé (déjà dans le
  * sprint, fermée, introuvable).
  */
@@ -784,7 +998,7 @@ function ToSprintDialog({
         ) : (
           <>
             <p className="text-body-sm leading-[1.6] text-tx2">
-              {plural(candidates.length, "issue ouverte", "issues ouvertes")} du jalon{" "}
+              {plural(candidates.length, "issue ouverte", "issues ouvertes")} du projet{" "}
               {candidates.length > 1 ? "prennent" : "prend"} la version {version} du sprint en
               cours, en plus de ce qu'il porte déjà (sa capacité n'est pas vérifiée)
               {already > 0
@@ -848,7 +1062,7 @@ function IssueLines({
   );
 }
 
-/** Ranger des issues ouvertes dans un jalon : celles sans jalon, puis celles d'autres jalons. */
+/** Ranger des issues ouvertes dans un projet : celles sans projet, puis celles d'autres projets. */
 function IssuesDialog({
   repo,
   jalon,
@@ -887,7 +1101,7 @@ function IssuesDialog({
       <DialogBody className="flex max-h-[calc(100vh-240px)] flex-col gap-1 overflow-y-auto">
         {rows.length === 0 ? (
           <p className="text-body-sm text-tx3">
-            Toutes les issues ouvertes sont déjà dans ce jalon.
+            Toutes les issues ouvertes sont déjà dans ce projet.
           </p>
         ) : (
           rows.map((r) => (
@@ -910,7 +1124,7 @@ function IssuesDialog({
         {error && <Callout tone="danger">{error}</Callout>}
       </DialogBody>
       <DialogFooter>
-        <span className="text-caption text-tx3">Une issue n'appartient qu'à un jalon.</span>
+        <span className="text-caption text-tx3">Une issue n'appartient qu'à un projet.</span>
         <div className="grow" />
         <Button variant="ghost" size="md" onClick={onClose}>
           Annuler

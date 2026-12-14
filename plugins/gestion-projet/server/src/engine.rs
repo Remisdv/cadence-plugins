@@ -1666,7 +1666,20 @@ impl GestionProjet {
             .iter()
             .map(|j| {
                 let current = state.current().map(|c| c.version.as_str());
-                jalon_view(j, &by_number, maps.as_ref(), current, &sprint_index, &start_of)
+                let rates = state.current().map(|_| {
+                    let (low, avg, _) = state.rate_range();
+                    (low, avg)
+                });
+                jalon_view(
+                    j,
+                    &by_number,
+                    maps.as_ref(),
+                    current,
+                    &sprint_index,
+                    &start_of,
+                    &today,
+                    rates,
+                )
             })
             .collect();
 
@@ -1754,6 +1767,7 @@ pub(crate) fn round1(x: f32) -> f64 {
 }
 
 /// Jalon tel que la roadmap l'affiche : avancement, sprints concernés, dates estimées.
+#[allow(clippy::too_many_arguments)]
 fn jalon_view(
     jalon: &Jalon,
     by_number: &HashMap<u32, &Issue>,
@@ -1761,6 +1775,8 @@ fn jalon_view(
     current: Option<&str>,
     sprint_index: &dyn Fn(&str) -> Option<usize>,
     start_of: &dyn Fn(&str) -> Option<String>,
+    today: &str,
+    rates: Option<(f32, f32)>,
 ) -> Value {
     let issues: Vec<&Issue> = jalon
         .issues
@@ -1806,19 +1822,54 @@ fn jalon_view(
     } else {
         "planned"
     };
+    let points_total: u32 = issues.iter().map(|i| projet::weight(i)).sum();
+    let points_done: u32 = issues
+        .iter()
+        .filter(|i| i.state == "closed")
+        .map(|i| projet::weight(i))
+        .sum();
+    let finished_on: Option<String> = if done {
+        issues
+            .iter()
+            .filter_map(|i| i.closed_at.as_deref().map(|d| d[..10.min(d.len())].to_string()))
+            .max()
+    } else {
+        None
+    };
+    let (end_avg, end_late) = if done {
+        (None, None)
+    } else {
+        (end_in(0), end_in(2))
+    };
+    let risk = projet::jalon_risk(&projet::RiskInput {
+        today,
+        start: jalon.start.as_deref(),
+        due: jalon.due.as_deref(),
+        issues: issues.len(),
+        points_total,
+        points_done,
+        finished_on: finished_on.as_deref(),
+        rates,
+        end_avg: end_avg.as_deref(),
+        end_late: end_late.as_deref(),
+    });
     json!({
         "id": jalon.id,
         "name": jalon.name,
         "description": jalon.description,
+        "start": jalon.start,
+        "due": jalon.due,
+        "risk": risk,
         "status": status,
         "issues": issues.iter().map(|i| json!({
             "number": i.number, "title": i.title, "state": i.state, "status": i.status,
             "points": i.points, "priority": i.priority, "sprint": version_of(i),
+            "assignees": i.assignees, "closed_at": i.closed_at,
         })).collect::<Vec<_>>(),
         "total": issues.len(),
         "closed": issues.len() - open.len(),
-        "points_total": issues.iter().map(|i| projet::weight(i)).sum::<u32>(),
-        "points_done": issues.iter().filter(|i| i.state == "closed").map(|i| projet::weight(i)).sum::<u32>(),
+        "points_total": points_total,
+        "points_done": points_done,
         "unestimated": open.iter().filter(|i| i.points.is_none()).count(),
         "unplanned": unplanned,
         "sprints": versions,

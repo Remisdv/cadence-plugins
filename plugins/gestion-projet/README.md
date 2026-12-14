@@ -83,7 +83,9 @@ ferme l'issue. Une PR dont la CI est rouge n'est jamais fusionnée.
 ### 5. Roadmap, planning et pull requests
 
 La **Roadmap** regroupe les issues en jalons (« Socle et données », « Listes partagées », « V1 mobile et
-hors ligne »). Elle les place sur les sprints passés et à venir, et estime une date de fin d'après
+hors ligne ») : un Gantt avec une ligne par projet, en jours, semaines ou mois. Chaque barre va du
+début à l'échéance du projet et se remplit selon les issues faites. Un clic sur un projet ouvre son
+détail : ses issues, à qui elles sont assignées, lesquelles sont faites, et la fin estimée d'après
 le rythme réel de l'équipe.
 
 <img src="../../docs/captures/gestion-projet-roadmap.png" alt="Roadmap par jalons" width="840">
@@ -99,12 +101,14 @@ version et l'issue liée.
 
 ### 6. L'architecture et les maquettes sont dans le dépôt
 
-La vue **Architecture** décrit le projet en deux niveaux. D'abord le **système** : ici Nginx, le front
-React, l'API NestJS et PostgreSQL, avec leurs liens (REST, WebSocket pour le temps réel, SQL). Puis
-les **couches** de chaque service, avec leur rôle, les dépendances autorisées, les règles et les
-conventions. L'API suit le modèle « API REST en couches » (controller, service, repository, DTO,
-entité, mapper). L'architecture est enregistrée dans le dépôt par une pull request (ici #14).
-« Adapter le code » demande à l'IA de corriger les écarts.
+La vue **Architecture** est un canvas : on y pose des cartes de services avec le logo de leur
+techno (plus de 600 technos de dev et de data, embarquées), des zones (« Serveur OVH », « Cluster
+Kubernetes ») et des notes, puis on les relie librement (REST, WebSocket, SQL…). En entrant dans une
+carte, on voit sa **micro-architecture** : l'arborescence cible du service (où vont les
+controllers, les DTO, les entités…), préremplie par un modèle selon la techno et comparée au
+dossier réel du dépôt (dossiers manquants et hors plan signalés). L'architecture est enregistrée
+dans le dépôt par une pull request (ici #14). « Adapter le code » demande à l'IA de corriger les
+écarts.
 
 | Système                                                                                                  | Couches de l'API                                                                                                          |
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -148,7 +152,7 @@ tâche précise :
 | **Depuis un document**                                     | Issues                       | crée des issues chiffrées depuis un cahier des charges ou un compte rendu |
 | **Proposer des issues**                                    | Roadmap                      | complète un jalon                                                         |
 | **Planifier avec l'IA**                                    | Planning                     | construit le Gantt                                                        |
-| **Adapter le code à l'architecture**                       | Architecture                 | corrige les dépendances entre couches qui ne respectent pas les règles    |
+| **Adapter le code à l'architecture**                       | Architecture                 | range le code selon l'arborescence cible et corrige les règles enfreintes |
 | **Créer des issues depuis ce design**, **Créer un design** | Designs                      | découpe les écrans en issues, ou commande un design à l'IA                |
 | **Préparer la release**                                    | Versions                     | notes de version, PR de release et release en brouillon                   |
 

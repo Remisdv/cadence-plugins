@@ -37,7 +37,7 @@ Chaque outil du plugin prend `repo` : passe toujours celui du contexte.
 | `gestion-projet__list_pull_requests` | retrouver la PR d'une issue (`issues`, ou `closes`), CI et revues en un coup d'œil |
 | `gestion-projet__get_pull_request` | description, base, brouillon, `mergeable`, checks du dernier commit, revues |
 | `gestion-projet__get_pull_request_diff` | patchs (un fichier avec `file` si c'est long) |
-| `gestion-projet__architecture_get` | couches, dépendances autorisées, règles, conventions |
+| `gestion-projet__architecture_get` | arborescence cible des services (dossiers et rôles), règles, conventions |
 | `cadence__repo_checkout` | worktree `{ "repo", "task": "revue-<PR>" }` pour lancer build et tests si la CI ne suffit pas |
 | `gestion-projet__review_pull_request` | `APPROVE` ou `REQUEST_CHANGES`, synthèse et remarques sur des lignes |
 | `gestion-projet__mark_pull_request_ready` | sortir une PR validée du brouillon avant la fusion |
@@ -55,7 +55,7 @@ Chaque outil du plugin prend `repo` : passe toujours celui du contexte.
    - le **diff** en entier (`get_pull_request_diff`) et, au besoin, le code autour dans le
      worktree (`git fetch origin pull/<PR>/head:revue-<PR> && git switch revue-<PR>`, puis build
      et tests) ;
-   - l'architecture du service touché : bonnes couches, dépendances autorisées, conventions ;
+   - l'architecture du service touché : fichiers aux emplacements de l'arborescence cible, règles et conventions ;
    - correction et sécurité : bugs, cas limites, erreurs non gérées, secrets.
 2. **Verdict par tâche** :
    - **✅ à valider** : critères remplis, CI verte (ou absente), pas de conflit, rien de bloquant ;

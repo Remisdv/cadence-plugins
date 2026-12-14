@@ -1,90 +1,180 @@
 import { describe, expect, it } from "vitest";
-import type { ArchiService, Architecture } from "./domain";
+import type { ArchiService, ArchiTemplate, Architecture } from "./domain";
 import {
-  BOX_H,
-  BOX_W,
+  CARD_W,
+  addEntry,
   archiId,
-  entryLayers,
-  layoutSystem,
-  linkPath,
+  buildTree,
+  compareTree,
+  flattenTree,
+  kindForTechno,
+  layoutIfNeeded,
   lines,
-  removeLayer,
+  newCard,
+  patternRegex,
+  removeNode,
   removeService,
+  renameNode,
+  setRole,
+  takenIds,
+  templatesFor,
 } from "./archi";
 
-const service = (id: string, kind: string): ArchiService => ({
+const card = (id: string, kind: string, extra: Partial<ArchiService> = {}): ArchiService => ({
   id,
   name: id,
   kind,
   tech: "",
   path: "",
   description: "",
-  layers: [],
+  tree: [],
   rules: [],
   conventions: [],
+  x: 0,
+  y: 0,
+  ...extra,
 });
 
 const arch: Architecture = {
-  version: 1,
-  services: [
-    service("db", "database"),
-    service("api", "backend"),
-    service("nginx", "proxy"),
-    service("worker", "worker"),
-    service("web", "frontend"),
-  ],
+  version: 2,
+  services: [card("db", "database"), card("web", "frontend"), card("api", "backend")],
   links: [
-    { from: "nginx", to: "api", label: "proxy" },
+    { from: "web", to: "api", label: "REST" },
     { from: "api", to: "db", label: "SQL" },
   ],
+  zones: [{ id: "cloud", name: "Cloud", x: 0, y: 0, w: 10, h: 10 }],
+  notes: [{ id: "n1", text: "x", x: 0, y: 0 }],
   rules: [],
 };
 
-describe("architecture", () => {
-  it("range les services en colonnes, de l'entrée vers les données", () => {
-    const { boxes, width, height } = layoutSystem(arch);
-    const x = (id: string) => boxes.find((b) => b.service.id === id)!.x;
-    expect([x("nginx"), x("web"), x("api"), x("db")]).toEqual([0, 350, 700, 1050]);
-    // Back-end et tâches de fond partagent une colonne.
-    expect(x("worker")).toBe(x("api"));
-    expect(width).toBe(4 * BOX_W + 3 * 140);
-    expect(height).toBe(2 * BOX_H + 28);
-    expect(layoutSystem({ services: [] }).width).toBe(0);
+describe("cartes", () => {
+  it("range en colonnes une architecture sans positions", () => {
+    const placed = layoutIfNeeded(arch);
+    const x = (id: string) => placed.services.find((s) => s.id === id)!.x;
+    expect(x("web")).toBe(0);
+    expect(x("api")).toBeGreaterThan(CARD_W);
+    expect(x("db")).toBeGreaterThan(x("api"));
+    // Déjà placée : inchangée.
+    expect(layoutIfNeeded(placed)).toBe(placed);
   });
 
-  it("trace les liens d'un bord à l'autre", () => {
-    const { boxes } = layoutSystem(arch);
-    const at = (id: string) => boxes.find((b) => b.service.id === id)!;
-    // Colonnes voisines : du bord droit au bord gauche.
-    expect(linkPath(at("nginx"), at("web")).d.startsWith(`M${BOX_W},`)).toBe(true);
-    expect(linkPath(at("nginx"), at("web")).below).toBe(false);
-    // Une colonne sautée : arc par-dessous, du bas de l'une au bas de l'autre.
-    const skip = linkPath(at("nginx"), at("api"));
-    expect(skip.below).toBe(true);
-    expect(skip.d.startsWith(`M${BOX_W / 2},`)).toBe(true);
-    expect(linkPath(at("api"), at("worker")).d).toContain("C");
+  it("crée une carte à un identifiant libre", () => {
+    const c = newCard(arch, { name: "Cloud", techno: "aws" }, { x: 10.4, y: 3.6 });
+    expect(c.id).toBe("cloud-2");
+    expect([c.x, c.y]).toEqual([10, 4]);
+    expect(takenIds(arch)).toContain("n1");
+    expect(archiId("Base clients", [], "x")).toBe("base-clients");
   });
 
-  it("modifie sans laisser de référence orpheline", () => {
+  it("retire une carte et ses liens", () => {
     const a = removeService(arch, "api");
-    expect(a.services.map((s) => s.id)).not.toContain("api");
+    expect(a.services.map((s) => s.id)).toEqual(["db", "web"]);
     expect(a.links).toEqual([]);
-    const s = {
-      ...service("api", "backend"),
-      layers: [
-        { id: "controller", name: "Controller", path: "", role: "", uses: ["service"] },
-        { id: "service", name: "Service", path: "", role: "", uses: [] },
-      ],
-    };
-    expect(entryLayers(s.layers)).toEqual(["controller"]);
-    expect(removeLayer(s, "service").layers).toEqual([
-      { id: "controller", name: "Controller", path: "", role: "", uses: [] },
-    ]);
   });
 
-  it("fabrique identifiants et listes", () => {
-    expect(archiId("Base de données", [], "service")).toBe("base-de-donnees");
-    expect(archiId("API", ["api"], "service")).toBe("api-2");
-    expect(lines(" a \n\n b ")).toEqual(["a", "b"]);
+  it("propose une nature et des modèles selon la techno", () => {
+    expect(kindForTechno("react", "front")).toBe("frontend");
+    expect(kindForTechno("redis", "database")).toBe("cache");
+    expect(kindForTechno("apachekafka", "messaging")).toBe("queue");
+    const t = (id: string, technos: string[]): ArchiTemplate => ({
+      id,
+      name: id,
+      scope: "service",
+      description: "",
+      technos,
+      kind: "backend",
+      tree: [],
+      rules: [],
+      conventions: [],
+      services: [],
+      links: [],
+      zones: [],
+    });
+    const nest = card("api", "backend", { techno: "nestjs" });
+    expect(
+      templatesFor(nest, [t("nestjs", ["nestjs"]), t("django", ["django"])]).map((x) => x.id),
+    ).toEqual(["nestjs"]);
   });
+});
+
+describe("arborescence cible", () => {
+  const tree = [
+    { path: "src/", role: "Code" },
+    { path: "src/<domaine>/dto/", role: "DTO" },
+    { path: "src/<domaine>/<domaine>.controller.ts", role: "Routes" },
+    { path: "src/main.ts", role: "" },
+    { path: "test/", role: "e2e" },
+  ];
+
+  it("déduit les dossiers intermédiaires", () => {
+    const flat = flattenTree(buildTree(tree));
+    expect(flat.map((n) => `${"  ".repeat(n.depth)}${n.name}${n.dir ? "/" : ""}`)).toEqual([
+      "src/",
+      "  <domaine>/",
+      "    dto/",
+      "    <domaine>.controller.ts",
+      "  main.ts",
+      "test/",
+    ]);
+    const domaine = flat[1]!;
+    expect(domaine.explicit).toBe(false);
+    expect(domaine.path).toBe("src/<domaine>/");
+  });
+
+  it("édite par chemins", () => {
+    expect(addEntry(tree, "src/")).toBe(tree);
+    expect(addEntry(tree, "/docs/").at(-1)).toEqual({ path: "docs/", role: "" });
+    expect(setRole(tree, "src/<domaine>/", "Un dossier par domaine").at(-1)).toEqual({
+      path: "src/<domaine>/",
+      role: "Un dossier par domaine",
+    });
+    expect(removeNode(tree, "src/").map((e) => e.path)).toEqual(["test/"]);
+    const renamed = renameNode(tree, "src/<domaine>/", "<module>");
+    expect(renamed.map((e) => e.path)).toEqual([
+      "src/",
+      "src/<module>/dto/",
+      "src/<module>/<domaine>.controller.ts",
+      "src/main.ts",
+      "test/",
+    ]);
+    expect(renameNode(tree, "src/main.ts", "index.ts")[3]!.path).toBe("src/index.ts");
+  });
+
+  it("traduit les motifs", () => {
+    expect(patternRegex("src/<domaine>/dto/").test("src/users/dto")).toBe(true);
+    expect(patternRegex("src/<domaine>/dto/").test("src/dto")).toBe(false);
+    expect(patternRegex("src/**/controllers/").test("src/controllers")).toBe(true);
+    expect(patternRegex("src/**/controllers/").test("src/a/b/controllers")).toBe(true);
+    expect(patternRegex("src/<d>/*.dto.ts").test("src/users/create-user.dto.ts")).toBe(true);
+    expect(patternRegex("src/main.ts").test("src/mainxts")).toBe(false);
+  });
+
+  it("compare au dépôt", () => {
+    const real = [
+      "src/",
+      "src/main.ts",
+      "src/users/",
+      "src/users/users.controller.ts",
+      "src/utils/",
+      "src/utils/date.ts",
+      "src/users/helpers/",
+      ".github/",
+      "docs/",
+    ];
+    const c = compareTree(tree, real);
+    expect(c.status.get("src/")!.status).toBe("present");
+    expect(c.status.get("src/<domaine>/")!.matches).toEqual(["src/users/", "src/utils/"]);
+    expect(c.status.get("src/<domaine>/dto/")!.status).toBe("missing");
+    expect(c.status.get("src/<domaine>/<domaine>.controller.ts")!.status).toBe("present");
+    expect(c.status.get("test/")!.status).toBe("missing");
+    expect([c.present, c.missing]).toEqual([3, 2]);
+    // `src/utils/` peut être un domaine ; `helpers/` n'est pas prévu dans un domaine, ni `docs/`
+    // à la racine ; les dossiers cachés et le contenu d'un dossier non détaillé (`test/`) ne
+    // sont pas signalés.
+    expect(c.extras).toEqual(["src/users/helpers/", "docs/"]);
+  });
+});
+
+it("découpe les lignes", () => {
+  expect(lines(" a \n\n b")).toEqual(["a", "b"]);
 });
