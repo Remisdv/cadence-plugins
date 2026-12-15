@@ -26,7 +26,6 @@ ou `donnees` n'ont pas d'interface, donc pas de maquette). Sans `repo`, demande 
 | `cadence__repo_checkout` | worktree pour lire les tokens et composants du front s'il existe déjà (facultatif) |
 | `gestion-projet__artefact_save` | ranger la maquette (branche `artefacts`, jamais la branche principale) |
 | `gestion-projet__fonctionnel_link` | rattacher la maquette au bloc (`block`) et aux écrans dessinés (`page`, `pages`) |
-| `gestion-projet__artefact_delete` | seulement pour retirer d'anciennes maquettes d'écran, après accord explicite |
 
 ## La maquette d'un bloc
 
@@ -99,5 +98,6 @@ demande de les regrouper :
    Montre le plan dans le chat avant d'écrire.
 3. Range-la (`artefact_save`), puis rattache en un appel le bloc et tous les écrans repris :
    `fonctionnel_link` avec `block`, `pages` (la liste des écrans) et `maquette`.
-4. Les anciens artefacts restent dans Artefacts. Propose de les supprimer et ne le fais
-   (`artefact_delete`, un par un) qu'après un accord explicite.
+4. Les anciens artefacts restent dans Artefacts : tu ne peux pas les supprimer (outil réservé à
+   l'interface). Liste-les et indique à l'utilisateur qu'il peut les retirer depuis la page
+   Artefacts (« Supprimer » sur chacun) une fois la maquette du bloc vérifiée.
