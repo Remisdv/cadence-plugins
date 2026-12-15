@@ -4504,6 +4504,7 @@ mod tests {
             from: "web".into(),
             to: "api".into(),
             label: String::new(),
+            ..Default::default()
         });
         let r = s
             .architecture_save(Parameters(ArchitectureSaveParams {

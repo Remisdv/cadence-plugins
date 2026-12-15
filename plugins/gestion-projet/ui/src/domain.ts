@@ -655,12 +655,100 @@ export interface ArchiService {
   conventions: string[];
   x: number;
   y: number;
+  /** Modules (API), domaines de tables (base), groupes d'écrans (front). */
+  groups?: ArchiGroup[];
+  routes?: ArchiRoute[];
+  tables?: ArchiTable[];
+  classes?: ArchiClass[];
+  screens?: ArchiScreen[];
+}
+
+/** Écart avec le code : prévu mais absent (`manque`), ou codé hors du plan (`hors_plan`). */
+export type ArchiStatus = "manque" | "hors_plan";
+
+export interface ArchiGroup {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface ArchiRoute {
+  method: string;
+  path: string;
+  group?: string;
+  summary?: string;
+  /** Tables lues ou écrites (d'une base reliée). */
+  tables?: string[];
+  status?: ArchiStatus | null;
+}
+
+export interface ArchiColumn {
+  name: string;
+  type?: string;
+  pk?: boolean;
+  /** Table visée par la clé étrangère. */
+  fk?: string | null;
+  nullable?: boolean;
+  status?: ArchiStatus | null;
+}
+
+export interface ArchiTable {
+  name: string;
+  group?: string;
+  columns: ArchiColumn[];
+  status?: ArchiStatus | null;
+}
+
+export interface ArchiClass {
+  name: string;
+  group?: string;
+  stereotype?: string;
+  attributes?: string[];
+  methods?: string[];
+  uses?: string[];
+  status?: ArchiStatus | null;
+}
+
+export interface ArchiScreen {
+  name: string;
+  group?: string;
+  /** Routes appelées, `MÉTHODE /chemin`. */
+  calls?: string[];
+  status?: ArchiStatus | null;
+}
+
+export interface ArchiDep {
+  from: string;
+  to: string;
 }
 
 export interface ArchiLink {
   from: string;
   to: string;
   label: string;
+  /** rest, graphql, grpc, websocket, sql, cache, file, evenement, oauth, fichiers, autre. */
+  kind?: string | null;
+  details?: string;
+  /** Dépendances précises de groupe à groupe, en plus de celles déduites. */
+  deps?: ArchiDep[];
+  status?: ArchiStatus | null;
+}
+
+export interface ArchiStep {
+  from: string;
+  from_group?: string;
+  to: string;
+  to_group?: string;
+  label: string;
+  back?: boolean;
+  status?: ArchiStatus | null;
+}
+
+export interface ArchiSequence {
+  id: string;
+  name: string;
+  description?: string;
+  steps: ArchiStep[];
 }
 
 export interface ArchiZone {
@@ -687,6 +775,7 @@ export interface Architecture {
   zones?: ArchiZone[];
   notes?: ArchiNote[];
   rules: string[];
+  sequences?: ArchiSequence[];
 }
 
 export interface ArchitectureSource {

@@ -29,6 +29,7 @@ import defaultCategories from "../../server/src/categories.json";
 import type { CategoryConfig, CategoryList, Domain, DomainView } from "./categories";
 import { docsTools } from "./dev-docs";
 import { artefactTools } from "./dev-artefacts";
+import { demoLinks, demoSequences, demoServices } from "./dev-archi";
 import { fonctionnelTools } from "./dev-fonctionnel";
 import { questionsTools } from "./dev-questions";
 import { reunionsTools } from "./dev-reunions";
@@ -824,24 +825,24 @@ const webSystem = templates.find((t) => t.id === "systeme-web-classique")!;
 const nest = templates.find((t) => t.id === "nestjs")!;
 let architecture: Architecture | null = {
   version: 2,
-  services: webSystem.services.map((s) =>
+  services: demoServices().map((s) =>
     s.id === "api"
       ? {
           ...s,
-          tech: "NestJS",
-          techno: "nestjs",
-          stack: ["typeorm", "jest", "swagger"],
           template: nest.id,
           tree: nest.tree,
           rules: nest.rules,
           conventions: nest.conventions,
         }
-      : { ...s, tree: s.tree ?? [], rules: s.rules ?? [], conventions: s.conventions ?? [] },
+      : s,
   ),
-  links: webSystem.links,
-  zones: [{ id: "ovh", name: "Serveur OVH", x: -40, y: -40, w: 640, h: 440, color: "#3b82f6" }],
-  notes: [{ id: "note", text: "Les certificats HTTPS sont renouvelés par Certbot.", x: 0, y: 440 }],
+  links: demoLinks,
+  zones: [{ id: "ovh", name: "Serveur OVH", x: -40, y: -60, w: 1460, h: 780, color: "#3b82f6" }],
+  notes: [
+    { id: "note", text: "Les certificats HTTPS sont renouvelés par Certbot.", x: -300, y: 0 },
+  ],
   rules: webSystem.rules,
+  sequences: demoSequences,
 };
 
 /** Fichiers réels simulés (dépôt RemiSDV/cadence). */

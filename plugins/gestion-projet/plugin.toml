@@ -1,7 +1,7 @@
 api = 1
 id = "gestion-projet"
 name = "Gestion de projet"
-version = "0.11.0"
+version = "0.12.0"
 description = "Issues GitHub, kanban, roadmap, sprints, versions et pull requests d'un dépôt (choisi ou créé depuis l'app), avec des skills pour compléter, implémenter et livrer."
 authors = ["Rémi Lhuillier"]
 icon = "icon.svg"
@@ -177,6 +177,13 @@ context = "artefact"
 id = "adapter-architecture"
 label = "Adapter le code à l'architecture"
 skill = "adapter-architecture"
+mode = "chat"
+context = "architecture"
+
+[[actions]]
+id = "schemas-architecture"
+label = "Schémas de l'architecture depuis le code"
+skill = "schemas-architecture"
 mode = "chat"
 context = "architecture"
 

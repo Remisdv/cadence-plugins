@@ -8,6 +8,7 @@ import type { ArchiService, Architecture } from "../../domain";
 import { kindMeta, kindOf, lines, serviceKinds } from "../../archi";
 import { searchTechnos, type Catalog } from "../../technos";
 import type { Selection } from "./Canvas";
+import { GroupsSection, LinkSchemaFields, SchemaProps } from "./SchemaInspector";
 import { TechnoLogo } from "./TechnoLogo";
 
 const COLORS = [
@@ -59,8 +60,20 @@ export function Inspector({
             onSelect(null);
           }}
           onEnter={() => onEnter(s.id)}
+          schemas={
+            <GroupsSection architecture={a} service={s} onChange={onChange} onSelect={onSelect} />
+          }
         />
       );
+  } else if (selection?.kind === "schema") {
+    body = (
+      <SchemaProps
+        architecture={a}
+        focus={selection.focus}
+        onChange={onChange}
+        onSelect={onSelect}
+      />
+    );
   } else if (selection?.kind === "link") {
     const l = a.links[selection.index];
     if (l) {
@@ -72,16 +85,17 @@ export function Inspector({
           <p className="text-body-sm text-tx2">
             {name(l.from)} <span className="text-tx3">→</span> {name(l.to)}
           </p>
-          <Field label="Libellé" htmlFor="archi-link-label" hint="protocole ou nature">
+          <Field label="Libellé" htmlFor="archi-link-label" hint="affiché sur le lien">
             <Input
               id="archi-link-label"
               size="md"
-              placeholder="REST /api, SQL, WebSocket…"
+              placeholder="/api, port 5432…"
               value={l.label}
               onChange={(e) => set({ ...l, label: e.target.value })}
               autoFocus
             />
           </Field>
+          <LinkSchemaFields architecture={a} index={selection.index} onChange={onChange} />
           <div className="flex gap-2">
             <Button size="sm" variant="ghost" onClick={() => set({ ...l, from: l.to, to: l.from })}>
               Inverser le sens
@@ -172,6 +186,10 @@ export function Inspector({
         <li>Glissez des technos depuis le catalogue ; sur une carte, elles rejoignent sa stack.</li>
         <li>Reliez deux cartes en tirant d'un point d'accroche (au survol) à l'autre carte.</li>
         <li>Double-clic sur une carte : son arborescence (où vont contrôleurs, DTO…).</li>
+        <li>
+          Routes, tables, classes et écrans se rangent en groupes dans la carte ; survolez-en un
+          pour ne voir que ses dépendances.
+        </li>
         <li>Suppr : retire l'élément sélectionné.</li>
       </ul>
       <Field label="Règles du projet" htmlFor="archi-rules" hint="une par ligne">
@@ -342,6 +360,7 @@ function CardProps({
   onChange,
   onRemove,
   onEnter,
+  schemas,
 }: {
   service: ArchiService;
   catalog: Catalog | null;
@@ -349,6 +368,7 @@ function CardProps({
   onChange: (s: ArchiService) => void;
   onRemove: () => void;
   onEnter: () => void;
+  schemas: React.ReactNode;
 }) {
   const stack = s.stack ?? [];
   const name = (id: string) => catalog?.byId.get(id)?.name ?? id;
@@ -460,6 +480,7 @@ function CardProps({
       <Field label="Couleur de la carte" htmlFor="archi-card-color">
         <Colors value={s.color ?? null} onChange={(color) => onChange({ ...s, color })} />
       </Field>
+      {schemas}
       <div className="flex items-center gap-2 border-t border-line pt-3">
         <span className="text-caption text-tx3">
           {links === 0 ? "Aucun lien" : `${links} lien${links > 1 ? "s" : ""}`}

@@ -4,9 +4,10 @@
  * librement, on les regroupe dans des zones et on annote par des notes. On entre dans une carte
  * pour régler sa micro-architecture : l'arborescence cible de son dossier, comparée au dépôt.
  * Brouillon local ; « Enregistrer » commite `architecture/` sur une branche `archi/…` avec une PR
- * (`architecture_save`). « Adapter le code » lance le skill `adapter-architecture`.
+ * (`architecture_save`). « Adapter le code » lance le skill `adapter-architecture` ; « Schémas
+ * depuis le code », `schemas-architecture` (routes, tables, classes, écrans et écarts).
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { cadence, isCadenceError } from "@cadence/plugin-sdk";
 import {
@@ -42,7 +43,11 @@ import { EmptyCard, Loading, NoRepos, PageHeader, ToolError } from "../component
 import { useCatalog, type Catalog } from "../technos";
 import { useSelection } from "../useRepos";
 import { useTool } from "../useTool";
-import { Canvas, type DragPayload, type Selection } from "./archi/Canvas";
+import { focusWires, placeSteps, totalGaps, wireKey, type Focus } from "../archiSchemas";
+import { Canvas, selectionFocus, type DragPayload, type Selection } from "./archi/Canvas";
+import { SchemaBar, StepsPanel } from "./archi/SchemaBar";
+import { SchemaContext, type Layers, type SchemaUi } from "./archi/SchemaCard";
+import { SequenceDialog } from "./archi/SequenceDialog";
 import { Inspector } from "./archi/Inspector";
 import { Palette } from "./archi/Palette";
 import { ServiceTree } from "./archi/ServiceTree";
@@ -102,6 +107,8 @@ export function ArchitectureView() {
     cadence
       .runAction("adapter-architecture", architectureContext(repo, serviceId))
       .catch(notifyError);
+  const fillSchemas = () =>
+    repo && cadence.runAction("schemas-architecture", architectureContext(repo)).catch(notifyError);
 
   let body: ReactNode;
   if (error)
@@ -218,6 +225,22 @@ export function ArchitectureView() {
             Adapter le code
           </Button>
         )}
+        {draft && !service && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="sparkle"
+            disabled={dirty}
+            title={
+              dirty
+                ? "Enregistrez d'abord vos modifications"
+                : "L'IA lit le code, remplit routes, tables, classes et écrans, et marque les écarts"
+            }
+            onClick={() => void fillSchemas()}
+          >
+            Schémas depuis le code
+          </Button>
+        )}
         {dirty && (
           <Button size="sm" variant="quiet" onClick={() => setDraft(base)}>
             Annuler les modifications
@@ -283,6 +306,64 @@ function Editor({
     selection?.kind === "card"
       ? architecture.services.find((s) => s.id === selection.id)
       : undefined;
+
+  // Schémas : calques, groupes dépliés, recherche, écarts, focus (survol, sinon sélection).
+  const [layers, setLayers] = useState<Layers>({
+    donnees: true,
+    routes: true,
+    classes: false,
+    ecrans: true,
+  });
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [query, setQuery] = useState("");
+  const [gaps, setGaps] = useState(true);
+  const [allDeps, setAllDeps] = useState(false);
+  const [hover, setHover] = useState<Focus>(null);
+  const [hoverLink, setHoverLink] = useState<number | null>(null);
+  const [sequence, setSequence] = useState<string | null>(null);
+  const [sequencesOpen, setSequencesOpen] = useState(false);
+  const focus: Focus =
+    hover ?? (hoverLink !== null ? { kind: "link", index: hoverLink } : selectionFocus(selection));
+  const result = useMemo(
+    () => focusWires(architecture, focus, allDeps),
+    // Le focus est une petite valeur : sa forme JSON suffit à le comparer.
+    [architecture, JSON.stringify(focus), allDeps],
+  );
+  const seq = (architecture.sequences ?? []).find((q) => q.id === sequence) ?? null;
+  const steps = useMemo(() => placeSteps(architecture, seq), [architecture, seq]);
+  const wires = useMemo(() => {
+    const all = [...result.wires, ...steps.flatMap((s) => (s.wire ? [s.wire] : []))];
+    return [...new Map(all.map((w) => [wireKey(w), w])).values()];
+  }, [result, steps]);
+  const ui = useMemo<SchemaUi>(
+    () => ({
+      layers,
+      open,
+      toggle: (key) =>
+        setOpen((o) => {
+          const n = new Set(o);
+          if (n.has(key)) n.delete(key);
+          else n.add(key);
+          return n;
+        }),
+      query,
+      gaps,
+      focus: result,
+      selected: selectionFocus(selection),
+      focusLink: hoverLink ?? (selection?.kind === "link" ? selection.index : null),
+      hover: setHover,
+      select: (f) => {
+        if (f && f.kind !== "link") setSelection({ kind: "schema", focus: f });
+      },
+    }),
+    [layers, open, query, gaps, result, selection, hoverLink],
+  );
+  const gapCount = useMemo(
+    () =>
+      architecture.services.reduce((n, s) => n + totalGaps(s), 0) +
+      architecture.links.filter((l) => l.status).length,
+    [architecture],
+  );
 
   const center = () => {
     const r = box.current?.getBoundingClientRect();
@@ -359,42 +440,81 @@ function Editor({
   );
 
   return (
-    <div className="flex h-full min-h-0">
-      <Palette
-        catalog={catalog}
-        stackTarget={selectedCard?.name ?? null}
-        onAdd={(p) =>
-          drop(p, center(), p.kind === "techno" && selectedCard ? selectedCard.id : null)
-        }
-      />
-      <div ref={box} className="relative min-w-0 grow bg-bg">
-        {architecture.services.length === 0 && (architecture.zones ?? []).length === 0 && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-            <p className="max-w-[360px] text-center text-body-sm leading-[1.6] text-tx3">
-              Glissez des technos depuis le catalogue pour poser vos services, puis reliez-les.
-              Double-cliquez une carte pour régler son arborescence.
-            </p>
-          </div>
-        )}
-        <Canvas
-          architecture={architecture}
+    <SchemaContext.Provider value={ui}>
+      <div className="flex h-full min-h-0">
+        <Palette
           catalog={catalog}
-          selection={selection}
-          onSelect={setSelection}
-          onChange={onChange}
-          onEnter={onEnter}
-          onDrop={drop}
+          stackTarget={selectedCard?.name ?? null}
+          onAdd={(p) =>
+            drop(p, center(), p.kind === "techno" && selectedCard ? selectedCard.id : null)
+          }
         />
+        <div className="flex min-w-0 grow flex-col">
+          <SchemaBar
+            layers={layers}
+            onLayers={setLayers}
+            allDeps={allDeps}
+            onAllDeps={setAllDeps}
+            query={query}
+            onQuery={setQuery}
+            gaps={gaps}
+            onGaps={setGaps}
+            gapCount={gapCount}
+            sequences={architecture.sequences ?? []}
+            sequence={sequence}
+            onSequence={setSequence}
+            onEditSequences={() => setSequencesOpen(true)}
+          />
+          <div ref={box} className="relative min-h-0 grow bg-bg">
+            {seq && (
+              <StepsPanel
+                sequence={seq}
+                steps={steps}
+                names={(id) => architecture.services.find((s) => s.id === id)?.name ?? id}
+                onClose={() => setSequence(null)}
+              />
+            )}
+            {architecture.services.length === 0 && (architecture.zones ?? []).length === 0 && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                <p className="max-w-[360px] text-center text-body-sm leading-[1.6] text-tx3">
+                  Glissez des technos depuis le catalogue pour poser vos services, puis reliez-les.
+                  Double-cliquez une carte pour régler son arborescence.
+                </p>
+              </div>
+            )}
+            <Canvas
+              architecture={architecture}
+              catalog={catalog}
+              selection={selection}
+              onSelect={setSelection}
+              onChange={onChange}
+              onEnter={onEnter}
+              onDrop={drop}
+              steps={steps}
+              wires={wires}
+              onHoverLink={setHoverLink}
+            />
+          </div>
+        </div>
+        <Inspector
+          architecture={architecture}
+          selection={selection}
+          catalog={catalog}
+          onChange={onChange}
+          onSelect={setSelection}
+          onEnter={onEnter}
+        />
+        {sequencesOpen && (
+          <SequenceDialog
+            architecture={architecture}
+            current={sequence}
+            onChange={onChange}
+            onShow={setSequence}
+            onClose={() => setSequencesOpen(false)}
+          />
+        )}
       </div>
-      <Inspector
-        architecture={architecture}
-        selection={selection}
-        catalog={catalog}
-        onChange={onChange}
-        onSelect={setSelection}
-        onEnter={onEnter}
-      />
-    </div>
+    </SchemaContext.Provider>
   );
 }
 

@@ -5,7 +5,7 @@ roadmap, planning, versions et pull requests, avec l'IA pour compléter, dévelo
 
 <img src="../../docs/captures/gestion-projet-issues.png" alt="Vue Issues : table groupée par domaine" width="840">
 
-Plugin officiel, groupe **Projet** du rail. Version 0.11.0. Il travaille directement sur vos dépôts
+Plugin officiel, groupe **Projet** du rail. Version 0.12.0. Il travaille directement sur vos dépôts
 GitHub : les issues, labels, milestones et pull requests restent la source de vérité, et toute
 l'équipe voit la même chose, dans Cadence comme sur GitHub.
 
@@ -123,6 +123,17 @@ dossier réel du dépôt (dossiers manquants et hors plan signalés). L'architec
 dans le dépôt par une pull request (ici #14). « Adapter le code » demande à l'IA de corriger les
 écarts.
 
+Chaque carte porte aussi ses **schémas**, sur le même canvas : routes d'une API, tables d'une base
+(en UML, avec clés et colonnes), classes principales, écrans d'un front et routes qu'ils appellent,
+rangés en groupes repliables (modules, domaines de tables) pour tenir une centaine de routes et
+quarante tables. Au repos, un seul trait par paire de cartes, avec sa nature (REST, SQL, OAuth…) ;
+au survol ou au clic d'un groupe, d'une route ou d'une table, le reste s'estompe et seuls ses fils
+de groupe à groupe apparaissent, chacun dans sa voie et à la couleur de son domaine. Des calques
+(Données, Routes, Classes, Écrans), une recherche, des **scénarios** numérotés sur les liens
+(diagrammes de séquence) et les **écarts avec le code** (« à coder », « hors plan ») complètent la
+vue ; « Schémas depuis le code » demande à l'IA de tout remplir depuis le code. Le fichier
+`ARCHITECTURE.md` en donne la version Mermaid (`erDiagram`, `classDiagram`, `sequenceDiagram`).
+
 | Système                                                                                                  | Couches de l'API                                                                                                          |
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | <img src="../../docs/captures/gestion-projet-architecture.png" alt="Architecture : système" width="420"> | <img src="../../docs/captures/gestion-projet-architecture-couches.png" alt="Architecture : couches de l'API" width="420"> |
@@ -193,6 +204,7 @@ tâche précise :
 | **Répondre avec l'IA**, **Faire le point avec l'IA**                                        | Questions                    | cherche les réponses dans le projet, propose réponses ou hypothèses sourcées, enregistre après accord                  |
 | **Rédiger avec l'IA**, **Proposer les issues avec l'IA**, **Générer la maquette avec l'IA** | Architecture fonctionnelle   | complète blocs, user stories, pages et droits ; propose issues, estimations et jalons ; dessine la maquette d'une page |
 | **Adapter le code à l'architecture**                                                        | Architecture technique       | range le code selon l'arborescence cible et corrige les règles enfreintes                                              |
+| **Schémas depuis le code**                                                                  | Architecture technique       | remplit routes, tables, classes, écrans et scénarios depuis le code, et marque les écarts avec le plan                   |
 | **Créer des issues depuis cet artefact**, **Créer un design**, **Importer**                 | Artefacts                    | découpe un design ou une étude en issues, commande un design à l'IA, ou récupère un artefact claude.ai                 |
 | **Préparer la release**                                                                     | Versions                     | notes de version, PR de release et release en brouillon                                                                |
 

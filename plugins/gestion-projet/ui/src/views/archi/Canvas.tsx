@@ -29,7 +29,22 @@ import "@xyflow/react/dist/style.css";
 import { Button, Icon, cn } from "@cadence/ui";
 import type { ArchiNote, ArchiService, ArchiZone, Architecture } from "../../domain";
 import { CARD_H, CARD_W, kindMeta, kindOf } from "../../archi";
+import {
+  STATUS_META,
+  asyncKind,
+  gk,
+  groupColorOf,
+  groupViews,
+  linkKind,
+  wireKey,
+  wireLanes,
+  type Focus,
+  type PlacedStep,
+  type Wire,
+} from "../../archiSchemas";
 import type { Catalog } from "../../technos";
+import { badgesOf, edgeTypes, type LinkEdgeData, type WireEdgeData } from "./edges";
+import { SchemaCard, cardShows, cardWidth, useSchemaUi, type Layers } from "./SchemaCard";
 import { TechnoLogo } from "./TechnoLogo";
 
 /** Ce que le catalogue glisse sur le canvas. */
@@ -42,7 +57,13 @@ export type Selection =
   | { kind: "zone"; id: string }
   | { kind: "note"; id: string }
   | { kind: "link"; index: number }
+  /** Groupe, route, table, classe ou écran d'une carte. */
+  | { kind: "schema"; focus: Exclude<Focus, null | { kind: "link" }> }
   | null;
+
+/** Focus porté par une sélection (lien, ou élément d'une carte). */
+export const selectionFocus = (s: Selection): Focus =>
+  s?.kind === "link" ? { kind: "link", index: s.index } : s?.kind === "schema" ? s.focus : null;
 
 type CardData = { service: ArchiService; catalog: Catalog | null; onEnter: (id: string) => void };
 type ZoneData = { zone: ArchiZone; onResize: (id: string, r: Rect) => void };
@@ -64,61 +85,73 @@ const CardNode = memo(function CardNode({ data, selected }: NodeProps<Node<CardD
   const accent = s.color ?? kindMeta[kindOf(s.kind)].color;
   const stack = s.stack ?? [];
   const canEnter = s.tree.length > 0 || s.path !== "" || kindOf(s.kind) !== "database";
+  const ui = useSchemaUi();
+  const schemas = ui !== null && cardShows(s, ui.layers).any;
+  const width = ui ? cardWidth(s, ui.layers, CARD_W) : CARD_W;
   return (
     <div
       className={cn(
-        "group relative flex flex-col gap-1.5 rounded-[10px] border bg-panel px-2.5 pt-2.5 pb-2 shadow-sm",
+        "group relative flex flex-col rounded-[10px] border bg-panel shadow-sm",
         selected ? "border-clay ring-2 ring-clay/30" : "border-line2",
       )}
-      style={{ width: CARD_W, minHeight: CARD_H, borderTop: `3px solid ${accent}` }}
+      style={{ width, minHeight: CARD_H, borderTop: `3px solid ${accent}` }}
     >
-      {SIDES.map((h) => (
-        <Handle key={h.id} id={h.id} type="source" position={h.position} className={handleClass} />
-      ))}
-      <div className="flex items-center gap-2">
-        <TechnoLogo
-          id={s.techno}
-          label={s.tech || s.name}
-          catalog={data.catalog}
-          color={s.color}
-          size={32}
-        />
-        <div className="min-w-0 grow">
-          <div className="truncate text-body-sm font-semibold text-tx">{s.name}</div>
-          <div className="truncate text-caption text-tx3">
-            {[s.tech, s.path && `${s.path}/`].filter(Boolean).join(" · ") ||
-              kindMeta[kindOf(s.kind)].label}
+      <div className="flex flex-col gap-1.5 px-2.5 pt-2.5 pb-2">
+        {SIDES.map((h) => (
+          <Handle
+            key={h.id}
+            id={h.id}
+            type="source"
+            position={h.position}
+            className={handleClass}
+          />
+        ))}
+        <div className="flex items-center gap-2">
+          <TechnoLogo
+            id={s.techno}
+            label={s.tech || s.name}
+            catalog={data.catalog}
+            color={s.color}
+            size={32}
+          />
+          <div className="min-w-0 grow">
+            <div className="truncate text-body-sm font-semibold text-tx">{s.name}</div>
+            <div className="truncate text-caption text-tx3">
+              {[s.tech, s.path && `${s.path}/`].filter(Boolean).join(" · ") ||
+                kindMeta[kindOf(s.kind)].label}
+            </div>
           </div>
+          {canEnter && (
+            <button
+              type="button"
+              title="Entrer dans la carte : arborescence du service"
+              aria-label={`Entrer dans ${s.name}`}
+              className="nodrag flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-tx3 hover:bg-p3 hover:text-tx"
+              onClick={(e) => {
+                e.stopPropagation();
+                data.onEnter(s.id);
+              }}
+            >
+              <Icon name="folder" size={13} />
+            </button>
+          )}
         </div>
-        {canEnter && (
-          <button
-            type="button"
-            title="Entrer dans la carte : arborescence du service"
-            aria-label={`Entrer dans ${s.name}`}
-            className="nodrag flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-tx3 hover:bg-p3 hover:text-tx"
-            onClick={(e) => {
-              e.stopPropagation();
-              data.onEnter(s.id);
-            }}
-          >
-            <Icon name="folder" size={13} />
-          </button>
+        {stack.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            {stack.slice(0, 7).map((t) => (
+              <TechnoLogo key={t} id={t} label={t} catalog={data.catalog} size={20} />
+            ))}
+            {stack.length > 7 && <span className="text-caption text-tx3">+{stack.length - 7}</span>}
+          </div>
+        )}
+        {s.tree.length > 0 && !schemas && (
+          <div className="flex items-center gap-1 text-caption text-tx3">
+            <Icon name="layers" size={11} />
+            {s.tree.length} dossiers et fichiers prévus
+          </div>
         )}
       </div>
-      {stack.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
-          {stack.slice(0, 7).map((t) => (
-            <TechnoLogo key={t} id={t} label={t} catalog={data.catalog} size={20} />
-          ))}
-          {stack.length > 7 && <span className="text-caption text-tx3">+{stack.length - 7}</span>}
-        </div>
-      )}
-      {s.tree.length > 0 && (
-        <div className="flex items-center gap-1 text-caption text-tx3">
-          <Icon name="layers" size={11} />
-          {s.tree.length} dossiers et fichiers prévus
-        </div>
-      )}
+      {schemas && ui && <SchemaCard service={s} ui={ui} />}
     </div>
   );
 });
@@ -166,13 +199,25 @@ const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<Node<NoteD
 const nodeTypes = { card: CardNode, zone: ZoneNode, note: NoteNode };
 
 /** Côtés reliés : du bord qui fait face à l'autre carte. */
-function sides(a: ArchiService, b: ArchiService): { from: string; to: string } {
-  const dx = b.x + CARD_W / 2 - (a.x + CARD_W / 2);
+function sides(
+  a: ArchiService,
+  b: ArchiService,
+  wa = CARD_W,
+  wb = CARD_W,
+): { from: string; to: string } {
+  const dx = b.x + wb / 2 - (a.x + wa / 2);
   const dy = b.y + CARD_H / 2 - (a.y + CARD_H / 2);
+  // Cartes côte à côte (larges) : toujours par les flancs.
+  if (b.x >= a.x + wa || a.x >= b.x + wb)
+    return dx >= 0 ? { from: "r", to: "l" } : { from: "l", to: "r" };
   if (Math.abs(dx) * 0.6 >= Math.abs(dy))
     return dx >= 0 ? { from: "r", to: "l" } : { from: "l", to: "r" };
   return dy >= 0 ? { from: "b", to: "t" } : { from: "t", to: "b" };
 }
+
+/** Le focus porte sur ce lien (lui-même, ou l'un de ses fils). */
+const selectionLink = (f: { wires: Wire[]; active: boolean }, i: number) =>
+  f.wires.some((w) => w.link === i);
 
 const inside = (s: { x: number; y: number }, z: ArchiZone) => {
   const cx = s.x + CARD_W / 2;
@@ -188,8 +233,16 @@ export function Canvas({
   onChange,
   onEnter,
   onDrop,
+  steps = [],
+  wires = [],
+  onHoverLink,
 }: {
   architecture: Architecture;
+  /** Étapes du scénario affiché. */
+  steps?: PlacedStep[];
+  /** Fils de groupe à groupe à dessiner (focus, toutes les dépendances, scénario). */
+  wires?: Wire[];
+  onHoverLink?: (index: number | null) => void;
   catalog: Catalog | null;
   selection: Selection;
   onSelect: (s: Selection) => void;
@@ -201,6 +254,14 @@ export function Canvas({
   const rf = useReactFlow();
   const latest = useRef(architecture);
   latest.current = architecture;
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  const ui = useSchemaUi();
+  const layers: Layers | null = ui?.layers ?? null;
+  const widthOf = useCallback(
+    (s: ArchiService) => (layers ? cardWidth(s, layers, CARD_W) : CARD_W),
+    [layers],
+  );
 
   const onResize = useCallback(
     (id: string, r: Rect) => {
@@ -256,27 +317,88 @@ export function Canvas({
 
   const edges = useMemo<Edge[]>(() => {
     const byId = new Map(architecture.services.map((s) => [s.id, s]));
-    return architecture.links.flatMap((l, i): Edge[] => {
+    const focus = ui?.focus;
+    const shown = (s: ArchiService) => (layers ? cardShows(s, layers).any : false);
+    const hasGroup = (s: ArchiService, g: string) =>
+      shown(s) && groupViews(s).some((v) => v.id === g);
+    const drawn = wires.filter((w) => {
+      const l = architecture.links[w.link];
+      const a = l && byId.get(l.from);
+      const b = l && byId.get(l.to);
+      return a && b && hasGroup(a, w.from) && hasGroup(b, w.to);
+    });
+    const lanes = wireLanes(architecture, drawn);
+    const perLink = new Map<number, number>();
+    for (const w of drawn) perLink.set(w.link, (perLink.get(w.link) ?? 0) + 1);
+    const links = architecture.links.flatMap((l, i): Edge[] => {
       const a = byId.get(l.from);
       const b = byId.get(l.to);
       if (!a || !b) return [];
-      const side = sides(a, b);
+      const side = sides(a, b, widthOf(a), widthOf(b));
+      const k = linkKind(l.kind);
+      const color = k?.color ?? "var(--color-tx3)";
+      const isFocus = ui?.focusLink === i || (focus?.active && selectionLink(focus, i));
+      const opacity = focus?.active
+        ? isFocus
+          ? perLink.get(i)
+            ? 0.35
+            : 1
+          : 0.12
+        : perLink.get(i)
+          ? 0.35
+          : 1;
       return [
         {
           id: `l${i}`,
+          type: "archiLink",
           source: l.from,
           target: l.to,
           sourceHandle: side.from,
           targetHandle: side.to,
-          label: l.label || undefined,
           selected: selection?.kind === "link" && selection.index === i,
-          markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
-          labelBgPadding: [6, 3],
-          labelBgBorderRadius: 6,
+          markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color },
+          zIndex: 1,
+          data: {
+            label: [k?.label, l.label].filter(Boolean).join(" · "),
+            color,
+            dashed: asyncKind(l.kind) || l.status === "manque",
+            opacity,
+            steps: badgesOf(steps.filter((s) => s.link === i && !s.wire)),
+            gap: l.status ? STATUS_META[l.status].short : null,
+            onHover: (on: boolean) => onHoverLink?.(on ? i : null),
+          } satisfies LinkEdgeData,
         },
       ];
     });
-  }, [architecture, selection]);
+    const wireEdges = drawn.map((w): Edge => {
+      const l = architecture.links[w.link]!;
+      const a = byId.get(l.from)!;
+      const b = byId.get(l.to)!;
+      const right = a.x + widthOf(a) / 2 <= b.x + widthOf(b) / 2;
+      const color = focus?.anchors.has(gk(a.id, w.from))
+        ? groupColorOf(b, w.to)
+        : groupColorOf(a, w.from);
+      return {
+        id: `w${wireKey(w)}`,
+        type: "archiWire",
+        source: a.id,
+        target: b.id,
+        sourceHandle: `g:${w.from}:${right ? "r" : "l"}`,
+        targetHandle: `g:${w.to}:${right ? "l" : "r"}`,
+        selectable: false,
+        focusable: false,
+        zIndex: 2,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
+        data: {
+          color,
+          lane: lanes.get(wireKey(w)) ?? 0.5,
+          dashed: asyncKind(l.kind),
+          steps: badgesOf(steps.filter((s) => s.wire && wireKey(s.wire) === wireKey(w))),
+        } satisfies WireEdgeData,
+      };
+    });
+    return [...links, ...wireEdges];
+  }, [architecture, selection, ui?.focus, layers, wires, steps, widthOf, onHoverLink]);
 
   // Glissement d'une zone : ses cartes et notes suivent.
   const carried = useRef<{
@@ -390,7 +512,8 @@ export function Canvas({
         onSelect({ kind: n.type as "card" | "zone" | "note", id: n.id });
       } else if (es.length === 1 && ns.length === 0) {
         onSelect({ kind: "link", index: Number(es[0]!.id.slice(1)) });
-      } else if (ns.length === 0 && es.length === 0) {
+      } else if (ns.length === 0 && es.length === 0 && selectionRef.current?.kind !== "schema") {
+        // Un élément d'une carte (route, table…) ne passe pas par la sélection de React Flow.
         onSelect(null);
       }
     },
@@ -411,7 +534,7 @@ export function Canvas({
     const payload = JSON.parse(raw) as DragPayload;
     const at = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     const card = latest.current.services.find(
-      (s) => at.x >= s.x && at.x <= s.x + CARD_W && at.y >= s.y && at.y <= s.y + CARD_H + 30,
+      (s) => at.x >= s.x && at.x <= s.x + widthOf(s) && at.y >= s.y && at.y <= s.y + CARD_H + 30,
     );
     onDrop(payload, at, payload.kind === "techno" && card ? card.id : null);
   };
@@ -426,6 +549,7 @@ export function Canvas({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
@@ -433,6 +557,7 @@ export function Canvas({
         onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
         onSelectionChange={onSelectionChange}
+        onPaneClick={() => onSelect(null)}
         onNodeDoubleClick={(_, n) => n.type === "card" && onEnter(n.id)}
         connectionMode={ConnectionMode.Loose}
         deleteKeyCode={["Delete", "Backspace"]}

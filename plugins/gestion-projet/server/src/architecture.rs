@@ -48,13 +48,16 @@ pub struct Architecture {
     /// Règles valables pour tout le projet.
     #[serde(default)]
     pub rules: Vec<String>,
+    /// Scénarios (diagrammes de séquence) dessinés sur les liens du canvas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sequences: Vec<Sequence>,
 }
 
 fn version() -> u32 {
     VERSION
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Service {
     /// Identifiant court (`api`, `web`, `nginx`, `db`).
     pub id: String,
@@ -99,10 +102,188 @@ pub struct Service {
     pub x: f64,
     #[serde(default)]
     pub y: f64,
+    /// Groupes de la carte : modules d'une API, domaines de tables d'une base, groupes d'écrans
+    /// d'un front. Les routes, tables, classes et écrans s'y rangent par `group`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
+    /// Routes exposées (API).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<Route>,
+    /// Tables (base de données), avec leurs colonnes et clés.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<Table>,
+    /// Classes principales (contrôleurs, services, entités…).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classes: Vec<Class>,
+    /// Écrans (front), avec les routes qu'ils appellent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screens: Vec<Screen>,
     /// Format 1 : couches, converties en `tree` et `rules` à la lecture (ne plus les écrire).
     #[serde(default, skip_serializing)]
     #[schemars(skip)]
     pub layers: Vec<Layer>,
+}
+
+/// Écart avec le code, tenu à jour par l'IA (« Comparer au code ») : `manque` (prévu, absent du
+/// code) ou `hors_plan` (dans le code, absent du plan). Absent : conforme ou pas encore vérifié.
+pub const STATUSES: [&str; 2] = ["manque", "hors_plan"];
+/// Méthodes HTTP d'une route.
+pub const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+/// Natures de lien reconnues.
+pub const LINK_KINDS: [&str; 11] = [
+    "rest",
+    "graphql",
+    "grpc",
+    "websocket",
+    "sql",
+    "cache",
+    "file",
+    "evenement",
+    "oauth",
+    "fichiers",
+    "autre",
+];
+/// Éléments (routes + tables + classes + écrans) au plus par carte.
+const MAX_ITEMS: usize = 3000;
+
+/// Module, domaine de tables ou groupe d'écrans d'une carte.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Group {
+    /// Identifiant court, unique dans la carte (`commandes`).
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+/// Route d'une API.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Route {
+    /// GET, POST, PUT, PATCH, DELETE…
+    pub method: String,
+    /// Chemin (`/commandes/:id`).
+    pub path: String,
+    /// Module (identifiant d'un groupe de la carte), vide : sans module.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    /// Ce que fait la route, en une phrase.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    /// Tables lues ou écrites (noms de tables d'une base reliée).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<String>,
+    /// Écart avec le code : `manque` ou `hors_plan`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
+/// Table d'une base de données.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Table {
+    pub name: String,
+    /// Domaine (identifiant d'un groupe de la carte).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    #[serde(default)]
+    pub columns: Vec<Column>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
+/// Colonne d'une table.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Column {
+    pub name: String,
+    /// Type SQL (`uuid`, `text`, `numeric(10,2)`).
+    #[serde(rename = "type", default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// Clé primaire.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pk: bool,
+    /// Clé étrangère : nom de la table visée.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fk: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub nullable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// Classe (diagramme de classes).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Class {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    /// `controller`, `service`, `entity`, `dto`, `interface`…
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stereotype: String,
+    /// Attributs (`id: string`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<String>,
+    /// Méthodes (`create(dto): Commande`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub methods: Vec<String>,
+    /// Classes utilisées (noms d'autres classes de la carte).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uses: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
+/// Écran d'un front.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Screen {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    /// Routes appelées, `MÉTHODE /chemin` (`GET /commandes`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
+/// Dépendance précise portée par un lien : un groupe de la carte de départ utilise un groupe de
+/// la carte d'arrivée (en plus de celles déduites des écrans et des routes).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Dep {
+    pub from: String,
+    pub to: String,
+}
+
+/// Scénario dessiné sur le canvas : étapes numérotées le long des liens.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Sequence {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default)]
+    pub steps: Vec<Step>,
+}
+
+/// Étape d'un scénario : un message d'une carte (et d'un de ses groupes) vers une autre.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Step {
+    pub from: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from_group: String,
+    pub to: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub to_group: String,
+    /// Message (`POST /commandes`, `INSERT commandes`).
+    #[serde(default)]
+    pub label: String,
+    /// Réponse (flèche de retour).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub back: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 fn autre() -> String {
@@ -133,7 +314,7 @@ pub struct Layer {
     pub uses: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Link {
     /// Carte de départ.
     pub from: String,
@@ -142,6 +323,17 @@ pub struct Link {
     /// Protocole ou nature (« HTTPS », « REST /api », « SQL », « WebSocket »).
     #[serde(default)]
     pub label: String,
+    /// Nature : rest, graphql, grpc, websocket, sql, cache, file, evenement, oauth, fichiers, autre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Détails techniques (« HTTPS, JSON, jeton JWT », « pool de 10 connexions »).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub details: String,
+    /// Dépendances précises de groupe à groupe, en plus de celles déduites.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deps: Vec<Dep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -280,6 +472,7 @@ pub fn validate(a: &Architecture) -> Result<()> {
         if !s.x.is_finite() || !s.y.is_finite() {
             bail!("Position invalide pour « {} ».", s.name);
         }
+        validate_schemas(s)?;
     }
     for z in &a.zones {
         check_id("zone", &z.id)?;
@@ -311,6 +504,159 @@ pub fn validate(a: &Architecture) -> Result<()> {
         if link.from == link.to {
             bail!("Lien de « {} » vers elle-même.", link.from);
         }
+        if let Some(k) = &link.kind
+            && !LINK_KINDS.contains(&k.as_str())
+        {
+            bail!(
+                "Lien {} → {} : nature inconnue « {k} » (attendu : {}).",
+                link.from,
+                link.to,
+                LINK_KINDS.join(", ")
+            );
+        }
+        check_status(&format!("lien {} → {}", link.from, link.to), &link.status)?;
+        let groups_of = |id: &str| -> HashSet<String> {
+            a.services
+                .iter()
+                .find(|s| s.id == id)
+                .map(|s| s.groups.iter().map(|g| g.id.clone()).collect())
+                .unwrap_or_default()
+        };
+        let (gf, gt) = (groups_of(&link.from), groups_of(&link.to));
+        for d in &link.deps {
+            if !gf.contains(&d.from) || !gt.contains(&d.to) {
+                bail!(
+                    "Lien {} → {} : dépendance {} → {} sur un groupe inconnu.",
+                    link.from,
+                    link.to,
+                    d.from,
+                    d.to
+                );
+            }
+        }
+    }
+    let mut seq_ids = HashSet::new();
+    for q in &a.sequences {
+        check_id("scénario", &q.id)?;
+        if !seq_ids.insert(q.id.as_str()) {
+            bail!("Scénario en double : « {} ».", q.id);
+        }
+        if q.name.trim().is_empty() {
+            bail!("Le scénario « {} » n'a pas de nom.", q.id);
+        }
+        for (i, st) in q.steps.iter().enumerate() {
+            for (card, group) in [(&st.from, &st.from_group), (&st.to, &st.to_group)] {
+                let Some(s) = a.services.iter().find(|s| &s.id == card) else {
+                    bail!(
+                        "Scénario « {} », étape {} : la carte « {card} » n'existe pas.",
+                        q.name,
+                        i + 1
+                    );
+                };
+                if !group.is_empty() && !s.groups.iter().any(|g| &g.id == group) {
+                    bail!(
+                        "Scénario « {} », étape {} : « {} » n'a pas de groupe « {group} ».",
+                        q.name,
+                        i + 1,
+                        s.name
+                    );
+                }
+            }
+            check_status(&format!("scénario « {} »", q.name), &st.status)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_status(owner: &str, status: &Option<String>) -> Result<()> {
+    if let Some(st) = status
+        && !STATUSES.contains(&st.as_str())
+    {
+        bail!("Écart inconnu pour {owner} : « {st} » (attendu : manque ou hors_plan).");
+    }
+    Ok(())
+}
+
+/// Groupes, routes, tables, classes et écrans d'une carte.
+fn validate_schemas(s: &Service) -> Result<()> {
+    let mut groups = HashSet::new();
+    for g in &s.groups {
+        check_id("groupe", &g.id)?;
+        if !groups.insert(g.id.as_str()) {
+            bail!("Groupe en double dans « {} » : « {} ».", s.name, g.id);
+        }
+        if g.name.trim().is_empty() {
+            bail!("Le groupe « {} » de « {} » n'a pas de nom.", g.id, s.name);
+        }
+    }
+    let total = s.routes.len() + s.tables.len() + s.classes.len() + s.screens.len();
+    if total > MAX_ITEMS {
+        bail!(
+            "« {} » dépasse {MAX_ITEMS} routes, tables, classes et écrans.",
+            s.name
+        );
+    }
+    let in_group = |what: &str, name: &str, g: &str| -> Result<()> {
+        if !g.is_empty() && !groups.contains(g) {
+            bail!("{what} « {name} » de « {} » : groupe inconnu « {g} ».", s.name);
+        }
+        Ok(())
+    };
+    let mut routes = HashSet::new();
+    for r in &s.routes {
+        let key = format!("{} {}", r.method, r.path);
+        if !METHODS.contains(&r.method.as_str()) {
+            bail!("Route « {key} » de « {} » : méthode inconnue.", s.name);
+        }
+        if !r.path.starts_with('/') || r.path.len() > 300 {
+            bail!(
+                "Route « {key} » de « {} » : le chemin doit commencer par /.",
+                s.name
+            );
+        }
+        if !routes.insert(key.clone()) {
+            bail!("Route en double dans « {} » : « {key} ».", s.name);
+        }
+        in_group("Route", &key, &r.group)?;
+        check_status(&format!("la route « {key} »"), &r.status)?;
+    }
+    let mut tables = HashSet::new();
+    for t in &s.tables {
+        if t.name.trim().is_empty() || t.name.len() > 100 {
+            bail!("Table sans nom (ou trop long) dans « {} ».", s.name);
+        }
+        if !tables.insert(t.name.as_str()) {
+            bail!("Table en double dans « {} » : « {} ».", s.name, t.name);
+        }
+        in_group("Table", &t.name, &t.group)?;
+        check_status(&format!("la table « {} »", t.name), &t.status)?;
+        let mut cols = HashSet::new();
+        for c in &t.columns {
+            if c.name.trim().is_empty() || !cols.insert(c.name.as_str()) {
+                bail!(
+                    "Table « {} » : colonne vide ou en double (« {} »).",
+                    t.name,
+                    c.name
+                );
+            }
+            check_status(&format!("la colonne « {}.{} »", t.name, c.name), &c.status)?;
+        }
+    }
+    let mut classes = HashSet::new();
+    for c in &s.classes {
+        if c.name.trim().is_empty() || !classes.insert(c.name.as_str()) {
+            bail!("Classe vide ou en double dans « {} » : « {} ».", s.name, c.name);
+        }
+        in_group("Classe", &c.name, &c.group)?;
+        check_status(&format!("la classe « {} »", c.name), &c.status)?;
+    }
+    let mut screens = HashSet::new();
+    for e in &s.screens {
+        if e.name.trim().is_empty() || !screens.insert(e.name.as_str()) {
+            bail!("Écran vide ou en double dans « {} » : « {} ».", s.name, e.name);
+        }
+        in_group("Écran", &e.name, &e.group)?;
+        check_status(&format!("l'écran « {} »", e.name), &e.status)?;
     }
     Ok(())
 }
@@ -537,6 +883,42 @@ pub fn render_markdown(a: &Architecture, repo: &str) -> String {
             cell(&s.description)
         ));
     }
+    let typed: Vec<&Link> = a
+        .links
+        .iter()
+        .filter(|l| l.kind.is_some() || !l.details.is_empty() || !l.deps.is_empty())
+        .collect();
+    if !typed.is_empty() {
+        let name = |id: &str| {
+            a.services
+                .iter()
+                .find(|s| s.id == id)
+                .map_or(id.to_string(), |s| s.name.clone())
+        };
+        md.push_str("\n### Liens\n\n| De | Vers | Nature | Détails | Dépendances précises |\n| --- | --- | --- | --- | --- |\n");
+        for l in typed {
+            let deps: Vec<String> = l.deps.iter().map(|d| format!("{} → {}", d.from, d.to)).collect();
+            md.push_str(&format!(
+                "| {} | {} | {} | {} | {} |\n",
+                cell(&name(&l.from)),
+                cell(&name(&l.to)),
+                l.kind.as_deref().map_or(cell(&l.label), link_kind_label),
+                cell(
+                    &[l.details.as_str(), status_label(&l.status)]
+                        .iter()
+                        .filter(|x| !x.is_empty())
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                ),
+                if deps.is_empty() {
+                    "—".into()
+                } else {
+                    deps.join(", ")
+                }
+            ));
+        }
+    }
     if !a.rules.is_empty() {
         md.push_str("\n### Règles du projet\n\n");
         for r in &a.rules {
@@ -552,7 +934,7 @@ pub fn render_markdown(a: &Architecture, repo: &str) -> String {
     for s in a
         .services
         .iter()
-        .filter(|s| !s.tree.is_empty() || !s.rules.is_empty() || !s.conventions.is_empty())
+        .filter(|s| !s.tree.is_empty() || !s.rules.is_empty() || !s.conventions.is_empty() || has_schemas(s))
     {
         md.push_str(&format!("\n## {} (`{}`)\n\n", s.name, s.id));
         let mut meta = vec![kind_label(&s.kind).to_string()];
@@ -589,8 +971,234 @@ pub fn render_markdown(a: &Architecture, repo: &str) -> String {
                 md.push_str(&format!("- {c}\n"));
             }
         }
+        render_schemas(s, &mut md);
+    }
+    if !a.sequences.is_empty() {
+        md.push_str("\n## Scénarios\n");
+        for q in &a.sequences {
+            md.push_str(&format!("\n### {}\n\n", q.name));
+            if !q.description.is_empty() {
+                md.push_str(&format!("{}\n\n", q.description));
+            }
+            md.push_str("```mermaid\nsequenceDiagram\n");
+            let mut seen: Vec<&str> = vec![];
+            for st in &q.steps {
+                for c in [st.from.as_str(), st.to.as_str()] {
+                    if !seen.contains(&c) {
+                        seen.push(c);
+                        let n = a
+                            .services
+                            .iter()
+                            .find(|s| s.id == c)
+                            .map_or(c, |s| s.name.as_str());
+                        md.push_str(&format!(
+                            "  participant {} as {}\n",
+                            mermaid_id(c),
+                            n.replace([';', '#'], " ")
+                        ));
+                    }
+                }
+            }
+            for st in &q.steps {
+                let mut label = st.label.replace([';', '#', '\n'], " ");
+                if st.status.is_some() {
+                    label = format!("{label} ({})", status_label(&st.status));
+                }
+                let (from, to) = (mermaid_id(&st.from), mermaid_id(&st.to));
+                md.push_str(&format!(
+                    "  {from}{}{to}: {label}\n",
+                    if st.back { "-->>" } else { "->>" }
+                ));
+            }
+            md.push_str("```\n");
+        }
     }
     md
+}
+
+fn has_schemas(s: &Service) -> bool {
+    !(s.groups.is_empty()
+        && s.routes.is_empty()
+        && s.tables.is_empty()
+        && s.classes.is_empty()
+        && s.screens.is_empty())
+}
+
+fn link_kind_label(kind: &str) -> String {
+    match kind {
+        "rest" => "REST",
+        "graphql" => "GraphQL",
+        "grpc" => "gRPC",
+        "websocket" => "WebSocket",
+        "sql" => "SQL",
+        "cache" => "Cache",
+        "file" => "File de messages",
+        "evenement" => "Événements",
+        "oauth" => "OAuth / SSO",
+        "fichiers" => "Fichiers statiques",
+        _ => "Autre",
+    }
+    .to_string()
+}
+
+fn status_label(status: &Option<String>) -> &'static str {
+    match status.as_deref() {
+        Some("manque") => "à coder",
+        Some("hors_plan") => "hors plan",
+        _ => "",
+    }
+}
+
+/// Identifiant Mermaid sûr (lettres, chiffres, `_`).
+fn mermaid_word(s: &str) -> String {
+    let w: String = s
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if w.is_empty() { "x".into() } else { w }
+}
+
+/// Routes, tables (Mermaid erDiagram), classes (Mermaid classDiagram) et écrans d'une carte.
+fn render_schemas(s: &Service, md: &mut String) {
+    let group_name = |id: &str| -> String {
+        if id.is_empty() {
+            "Sans groupe".into()
+        } else {
+            s.groups
+                .iter()
+                .find(|g| g.id == id)
+                .map_or(id.to_string(), |g| g.name.clone())
+        }
+    };
+    let mut order: Vec<String> = s.groups.iter().map(|g| g.id.clone()).collect();
+    order.push(String::new());
+    if !s.routes.is_empty() {
+        md.push_str(&format!("\n**Routes** ({})\n", s.routes.len()));
+        for g in &order {
+            let rs: Vec<&Route> = s.routes.iter().filter(|r| &r.group == g).collect();
+            if rs.is_empty() {
+                continue;
+            }
+            md.push_str(&format!(
+                "\n*{}*\n\n| Méthode | Chemin | Rôle | Tables | Écart |\n| --- | --- | --- | --- | --- |\n",
+                group_name(g)
+            ));
+            for r in rs {
+                md.push_str(&format!(
+                    "| {} | `{}` | {} | {} | {} |\n",
+                    r.method,
+                    r.path,
+                    cell(&r.summary),
+                    r.tables.join(", "),
+                    status_label(&r.status)
+                ));
+            }
+        }
+    }
+    if !s.tables.is_empty() {
+        md.push_str(&format!("\n**Tables** ({})\n", s.tables.len()));
+        for g in &order {
+            let ts: Vec<&Table> = s.tables.iter().filter(|t| &t.group == g).collect();
+            if ts.is_empty() {
+                continue;
+            }
+            md.push_str(&format!("\n*{}*\n\n```mermaid\nerDiagram\n", group_name(g)));
+            for t in &ts {
+                md.push_str(&format!("  {} {{\n", mermaid_word(&t.name)));
+                for c in &t.columns {
+                    let key = match (c.pk, c.fk.is_some()) {
+                        (true, true) => " PK, FK",
+                        (true, false) => " PK",
+                        (false, true) => " FK",
+                        _ => "",
+                    };
+                    let kind = if c.kind.is_empty() {
+                        "champ".into()
+                    } else {
+                        mermaid_word(&c.kind)
+                    };
+                    md.push_str(&format!("    {kind} {}{key}\n", mermaid_word(&c.name)));
+                }
+                md.push_str("  }\n");
+            }
+            for t in &ts {
+                for c in t.columns.iter().filter(|c| c.fk.is_some()) {
+                    md.push_str(&format!(
+                        "  {} ||--o{{ {} : \"{}\"\n",
+                        mermaid_word(c.fk.as_deref().unwrap_or_default()),
+                        mermaid_word(&t.name),
+                        mermaid_word(&c.name)
+                    ));
+                }
+            }
+            md.push_str("```\n");
+            let gaps: Vec<String> = ts
+                .iter()
+                .flat_map(|t| {
+                    let mut v = vec![];
+                    if t.status.is_some() {
+                        v.push(format!("`{}` : {}", t.name, status_label(&t.status)));
+                    }
+                    for c in t.columns.iter().filter(|c| c.status.is_some()) {
+                        v.push(format!("`{}.{}` : {}", t.name, c.name, status_label(&c.status)));
+                    }
+                    v
+                })
+                .collect();
+            if !gaps.is_empty() {
+                md.push_str(&format!("\nÉcarts avec le code : {}.\n", gaps.join(", ")));
+            }
+        }
+    }
+    if !s.classes.is_empty() {
+        md.push_str(&format!(
+            "\n**Classes** ({})\n\n```mermaid\nclassDiagram\n",
+            s.classes.len()
+        ));
+        for c in &s.classes {
+            md.push_str(&format!("  class {} {{\n", mermaid_word(&c.name)));
+            if !c.stereotype.is_empty() {
+                md.push_str(&format!("    <<{}>>\n", mermaid_word(&c.stereotype)));
+            }
+            for line in c.attributes.iter().chain(&c.methods) {
+                md.push_str(&format!("    {}\n", line.replace(['{', '}'], "")));
+            }
+            md.push_str("  }\n");
+        }
+        for c in &s.classes {
+            for u in &c.uses {
+                md.push_str(&format!("  {} ..> {}\n", mermaid_word(&c.name), mermaid_word(u)));
+            }
+        }
+        md.push_str("```\n");
+    }
+    if !s.screens.is_empty() {
+        md.push_str(&format!("\n**Écrans** ({})\n\n", s.screens.len()));
+        for e in &s.screens {
+            let gap = status_label(&e.status);
+            md.push_str(&format!(
+                "- **{}** ({}){}{}\n",
+                e.name,
+                group_name(&e.group),
+                if e.calls.is_empty() {
+                    String::new()
+                } else {
+                    format!(" : `{}`", e.calls.join("`, `"))
+                },
+                if gap.is_empty() {
+                    String::new()
+                } else {
+                    format!(" — {gap}")
+                }
+            ));
+        }
+    }
 }
 
 /* ---------- Modèles ---------- */
@@ -914,7 +1522,7 @@ mod tests {
             conventions: vec![],
             x: 0.0,
             y: 0.0,
-            layers: vec![],
+            ..Default::default()
         }
     }
 
@@ -938,6 +1546,7 @@ mod tests {
                 from: "nginx".into(),
                 to: "api".into(),
                 label: "REST /api".into(),
+                ..Default::default()
             }],
             zones: vec![Zone {
                 id: "serveur".into(),
@@ -955,6 +1564,7 @@ mod tests {
                 y: 300.0,
             }],
             rules: vec!["Pas de secret dans le dépôt.".into()],
+            sequences: vec![],
         }
     }
 
@@ -973,6 +1583,7 @@ mod tests {
                     zones: t.zones.clone(),
                     notes: vec![],
                     rules: t.rules.clone(),
+                    sequences: vec![],
                 }
             } else {
                 assert!(!t.tree.is_empty(), "modèle {} sans arborescence", t.id);
@@ -1128,5 +1739,239 @@ mod tests {
         let mut a = sample();
         a.notes[0].id = "api".into();
         assert!(err(&a).contains("déjà pris"));
+    }
+
+    /// API et base avec modules, routes, tables, classes ; un front avec ses écrans ; un scénario.
+    fn with_schemas() -> Architecture {
+        let mut web = card("web", "Front", "frontend", "React", "apps/web");
+        web.groups = vec![Group {
+            id: "commandes".into(),
+            name: "Commandes".into(),
+            ..Default::default()
+        }];
+        web.screens = vec![Screen {
+            name: "Panier".into(),
+            group: "commandes".into(),
+            calls: vec!["POST /commandes".into()],
+            ..Default::default()
+        }];
+        let mut api = card("api", "API", "backend", "NestJS", "apps/api");
+        api.groups = vec![Group {
+            id: "commandes".into(),
+            name: "Commandes".into(),
+            ..Default::default()
+        }];
+        api.routes = vec![
+            Route {
+                method: "POST".into(),
+                path: "/commandes".into(),
+                group: "commandes".into(),
+                tables: vec!["commandes".into()],
+                ..Default::default()
+            },
+            Route {
+                method: "PATCH".into(),
+                path: "/commandes/:id/statut".into(),
+                group: "commandes".into(),
+                status: Some("manque".into()),
+                ..Default::default()
+            },
+        ];
+        api.classes = vec![Class {
+            name: "CommandesService".into(),
+            group: "commandes".into(),
+            stereotype: "service".into(),
+            methods: vec!["create(dto): Commande".into()],
+            uses: vec!["CommandesRepository".into()],
+            ..Default::default()
+        }];
+        let mut db = card("db", "Base", "database", "PostgreSQL", "");
+        db.groups = vec![Group {
+            id: "ventes".into(),
+            name: "Ventes".into(),
+            ..Default::default()
+        }];
+        db.tables = vec![
+            Table {
+                name: "clients".into(),
+                group: "ventes".into(),
+                columns: vec![Column {
+                    name: "id".into(),
+                    kind: "uuid".into(),
+                    pk: true,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            Table {
+                name: "commandes".into(),
+                group: "ventes".into(),
+                columns: vec![
+                    Column {
+                        name: "id".into(),
+                        kind: "uuid".into(),
+                        pk: true,
+                        ..Default::default()
+                    },
+                    Column {
+                        name: "client_id".into(),
+                        kind: "uuid".into(),
+                        fk: Some("clients".into()),
+                        ..Default::default()
+                    },
+                    Column {
+                        name: "reference".into(),
+                        kind: "text".into(),
+                        status: Some("hors_plan".into()),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+        ];
+        Architecture {
+            version: VERSION,
+            services: vec![web, api, db],
+            links: vec![
+                Link {
+                    from: "web".into(),
+                    to: "api".into(),
+                    kind: Some("rest".into()),
+                    details: "HTTPS, JSON".into(),
+                    ..Default::default()
+                },
+                Link {
+                    from: "api".into(),
+                    to: "db".into(),
+                    kind: Some("sql".into()),
+                    deps: vec![Dep {
+                        from: "commandes".into(),
+                        to: "ventes".into(),
+                    }],
+                    ..Default::default()
+                },
+            ],
+            sequences: vec![Sequence {
+                id: "commander".into(),
+                name: "Passer une commande".into(),
+                steps: vec![
+                    Step {
+                        from: "web".into(),
+                        from_group: "commandes".into(),
+                        to: "api".into(),
+                        to_group: "commandes".into(),
+                        label: "POST /commandes".into(),
+                        ..Default::default()
+                    },
+                    Step {
+                        from: "api".into(),
+                        to: "db".into(),
+                        to_group: "ventes".into(),
+                        label: "INSERT commandes".into(),
+                        ..Default::default()
+                    },
+                    Step {
+                        from: "api".into(),
+                        to: "web".into(),
+                        label: "201".into(),
+                        back: true,
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn validates_schemas() {
+        let a = with_schemas();
+        validate(&a).unwrap();
+        let bad = |f: &dyn Fn(&mut Architecture), want: &str| {
+            let mut b = with_schemas();
+            f(&mut b);
+            let e = validate(&b).unwrap_err().to_string();
+            assert!(e.contains(want), "{e}");
+        };
+        bad(
+            &|b| b.services[1].routes[0].group = "inconnu".into(),
+            "groupe inconnu",
+        );
+        bad(
+            &|b| {
+                b.services[1].routes[1].method = "POST".into();
+                b.services[1].routes[1].path = "/commandes".into();
+            },
+            "Route en double",
+        );
+        bad(
+            &|b| b.services[1].routes[1].method = "FETCH".into(),
+            "méthode inconnue",
+        );
+        bad(
+            &|b| b.services[1].routes[0].path = "commandes".into(),
+            "commencer par /",
+        );
+        bad(
+            &|b| b.services[2].tables[1].columns[2].status = Some("absent".into()),
+            "Écart inconnu",
+        );
+        bad(&|b| b.links[0].kind = Some("ftp".into()), "nature inconnue");
+        bad(&|b| b.links[1].deps[0].to = "rien".into(), "groupe inconnu");
+        bad(
+            &|b| b.sequences[0].steps[1].to_group = "rien".into(),
+            "n'a pas de groupe",
+        );
+        bad(&|b| b.sequences[0].steps[0].from = "rien".into(), "n'existe pas");
+        bad(
+            &|b| {
+                b.services[0].groups.push(Group {
+                    id: "commandes".into(),
+                    name: "x".into(),
+                    ..Default::default()
+                })
+            },
+            "Groupe en double",
+        );
+    }
+
+    #[test]
+    fn round_trips_schemas_without_noise() {
+        let a = with_schemas();
+        let json = to_json(&a);
+        assert_eq!(parse(&json).unwrap(), a);
+        // Les champs vides ne s'écrivent pas : une architecture sans schémas reste identique.
+        let plain = to_json(&sample());
+        for key in [
+            "groups",
+            "routes",
+            "tables",
+            "sequences",
+            "\"deps\"",
+            "\"status\"",
+        ] {
+            assert!(!plain.contains(key), "{key} écrit pour rien");
+        }
+        assert!(json.contains("\"type\": \"uuid\""));
+    }
+
+    #[test]
+    fn renders_schemas_in_mermaid() {
+        let md = render_markdown(&with_schemas(), "me/app");
+        assert!(md.contains("erDiagram"));
+        assert!(md.contains("    uuid client_id FK"));
+        assert!(md.contains("  clients ||--o{ commandes : \"client_id\""));
+        assert!(md.contains("classDiagram"));
+        assert!(md.contains("    <<service>>"));
+        assert!(md.contains("  CommandesService ..> CommandesRepository"));
+        assert!(md.contains("| PATCH | `/commandes/:id/statut` |  |  | à coder |"));
+        assert!(md.contains("`commandes.reference` : hors plan"));
+        assert!(md.contains("sequenceDiagram"));
+        assert!(md.contains("  web->>api: POST /commandes"));
+        assert!(md.contains("  api-->>web: 201"));
+        assert!(md.contains("| Front | API | REST | HTTPS, JSON | — |"));
+        assert!(md.contains("commandes → ventes"));
+        assert!(md.contains("- **Panier** (Commandes) : `POST /commandes`"));
     }
 }

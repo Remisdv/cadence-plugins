@@ -105,6 +105,7 @@ choisir quelque chose (PR à relire, demande de design, document).
 | Proposer les issues avec l'IA | `fonctionnel-vers-issues` | chat | `{ "type": "fonctionnel", "repo", "block"?, "features"? }` (tout le document, un bloc ou une fonctionnalité) | — |
 | Générer la maquette avec l'IA | `generer-maquette` | chat | `{ "type": "fonctionnel", "repo", "block", "page" }` (page d'un bloc) | — |
 | Adapter le code à l'architecture | `adapter-architecture` | chat | `{ "type": "architecture", "repo", "service"? }` (page Architecture) | — |
+| Schémas de l'architecture depuis le code | `schemas-architecture` | chat | `{ "type": "architecture", "repo" }` (page Architecture, « Schémas depuis le code ») | — |
 | Préparer la release | `preparer-release`  | fond | `{ "type": "version", "repo", "version" }` | déploiement |
 
 ### Conversations du sprint
@@ -455,6 +456,24 @@ l'écran lit la PR ouverte en priorité. « Implémenter » suit l'architecture 
 avant la PR ; « Adapter le code » (skill `adapter-architecture`) audite le code, liste les écarts,
 puis après accord refactore dans une PR ou crée des issues. Outils : `architecture_get`,
 `architecture_templates`, `architecture_files`, `architecture_save`.
+
+Schémas (champs facultatifs, absents du JSON quand ils sont vides) : chaque carte a des `groups`
+(`id`, `name`, `description`), des `routes` (`method`, `path`, `group`, `summary`, `tables`), des
+`tables` (`name`, `group`, `columns` : `name`, `type`, `pk`, `fk`, `nullable`), des `classes`
+(`stereotype`, `attributes`, `methods`, `uses`) et des `screens` (`calls` : `"METHOD /chemin"`) ;
+chaque élément peut porter un `status` d'écart avec le code (`manque` : prévu, absent du code ;
+`hors_plan` : dans le code, hors du plan). Un lien a une nature `kind` (rest, graphql, grpc,
+websocket, sql, cache, file, evenement, oauth, fichiers, autre), des `details`, un `status` et des
+`deps` de groupe à groupe ; les autres dépendances se déduisent (écran → route appelée → module,
+route → table → domaine). `sequences` : scénarios (`steps` : `from`, `from_group`, `to`,
+`to_group`, `label`, `back`, `status`), posés sur les liens. La validation refuse une route en
+double (`METHOD chemin`), une table, une colonne ou un groupe en double, un groupe inconnu, une
+étape entre cartes inconnues et plus de 3 000 éléments par carte. `ARCHITECTURE.md` rend les
+routes en tableaux par groupe, les tables en `erDiagram`, les classes en `classDiagram` et les
+scénarios en `sequenceDiagram`. Le canvas dessine les groupes en lignes repliables avec des points
+d'accroche invisibles de chaque côté : les fils de groupe à groupe (focus au survol ou à la
+sélection, ou « Toutes les dépendances ») passent chacun dans leur voie, à la couleur du domaine
+d'en face.
 
 ## Depuis le chat
 
