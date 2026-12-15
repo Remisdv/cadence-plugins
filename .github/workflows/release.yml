@@ -1,5 +1,5 @@
 # Release des plugins : sur main, chaque plugin dont la version n'a pas encore de tag
-# `<id>-v<version>` est construit (serveurs Windows : Cadence est Windows only), assemblé et publié ;
+# `<id>-v<version>` est construit (serveurs Windows et Linux), assemblé et publié ;
 # le catalogue est ensuite régénéré sur la release fixe `catalog`.
 name: Release
 
@@ -53,6 +53,11 @@ jobs:
             rust: x86_64-pc-windows-msvc
             runner: windows-latest
             exe: .exe
+            test: true
+          - target: linux-x86_64
+            rust: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04 # glibc 2.35 : le binaire tourne aussi sur des distributions plus anciennes
+            exe: ""
             test: true
     runs-on: ${{ matrix.runner }}
     steps:
@@ -112,8 +117,8 @@ jobs:
           pattern: bins-*
           path: bins
           merge-multiple: true
-      # Sans --allow-missing-targets : un plugin à serveur sans binaire Windows fait échouer la
-      # publication.
+      # Sans --allow-missing-targets : un plugin à serveur sans binaire Windows ou Linux fait
+      # échouer la publication.
       - name: Assembler et créer les releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -130,7 +135,7 @@ jobs:
             zip="out/${id}-${version}.zip"
             notes="Plugin **$name** $version pour Cadence. Installation depuis le catalogue de l'app (Réglages › Plugins)."
             if [ "$server" = "true" ]; then
-              notes="$notes L'archive contient le serveur pour windows-x86_64."
+              notes="$notes L'archive contient le serveur pour windows-x86_64 et linux-x86_64."
             fi
             gh release create "$tag" "$zip" "$zip.sha256" \
               --target "$GITHUB_SHA" \
