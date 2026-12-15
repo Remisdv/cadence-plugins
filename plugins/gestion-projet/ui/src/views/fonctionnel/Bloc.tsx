@@ -1,6 +1,7 @@
 /**
  * Intérieur d'un bloc fonctionnel : onglets Fonctionnalités (user stories rangées par priorité
- * MoSCoW), Pages (parcours de navigation, filtre « voir en tant que », maquettes), Rôles et droits
+ * MoSCoW), Sous-catégories (écrans avec leur parcours de navigation, filtre « voir en tant que » et
+ * maquettes ; traitements back-end et données, sans interface), Rôles et droits
  * (matrice cliquable rôles × fonctionnalités, accès aux pages) et Données (entités, flux du bloc).
  * Panneau de droite : l'élément sélectionné, sinon les propriétés du bloc.
  */
@@ -46,6 +47,10 @@ import {
   maquetteContext,
   newFeature,
   newPage,
+  PAGE_KINDS,
+  PAGE_KIND_META,
+  isScreen,
+  setPageKind,
   nextAccess,
   pageLayout,
   pageName,
@@ -62,6 +67,7 @@ import {
   type FBlock,
   type FFeature,
   type FPage,
+  type PageKind,
   type Fonctionnel,
   type LinkedIssue,
   type TechService,
@@ -147,8 +153,8 @@ export function Bloc({
         selected={selected?.kind === "page" ? selected.id : null}
         onSelect={(id) => setSelected(id ? { kind: "page", id } : null)}
         onChange={setBlock}
-        onAdd={(name) => {
-          const p = newPage(doc, name);
+        onAdd={(name, kind) => {
+          const p = newPage(doc, name, [], kind);
           setBlock((blk) => ({ ...blk, pages: [...blk.pages, p] }));
           setSelected({ kind: "page", id: p.id });
         }}
@@ -215,14 +221,19 @@ export function Bloc({
           onChange={(next) =>
             setBlock((blk) => ({ ...blk, pages: blk.pages.map((x) => (x.id === p.id ? next : x)) }))
           }
+          onKind={(kind) => onChange(setPageKind(doc, p.id, kind))}
           onRemove={() => {
             onChange(removePage(doc, p.id));
             setSelected(null);
           }}
           onOpenFeature={(id) => go("features", { kind: "feature", id })}
           onGenerate={() => ai("generer-maquette", maquetteContext(repo, b.id, p.id))}
-          onOpenMaquette={(id) =>
-            void cadence.navigate("designs", { artefact: id, from: "fonctionnel" })
+          onOpenMaquette={(id, screen) =>
+            void cadence.navigate("designs", {
+              artefact: id,
+              ...(screen ? { screen } : {}),
+              from: "fonctionnel",
+            })
           }
         />
       );
@@ -334,6 +345,20 @@ export function Bloc({
                 {services.find((x) => x.id === s)?.name ?? s}
               </Badge>
             ))}
+            {b.maquette && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon="eye"
+                className="ml-auto shrink-0"
+                title={`${b.pages.filter((p) => p.maquette === b.maquette).length} écran(s) dessiné(s) dans la maquette du bloc`}
+                onClick={() =>
+                  void cadence.navigate("designs", { artefact: b.maquette!, from: "fonctionnel" })
+                }
+              >
+                Maquette du bloc
+              </Button>
+            )}
           </div>
           {b.description && <p className="text-body-sm leading-[1.6] text-tx2">{b.description}</p>}
           <SegmentedTabs
@@ -342,7 +367,7 @@ export function Bloc({
             onChange={(t) => go(t, null)}
             items={[
               { id: "features", label: `Fonctionnalités · ${b.features.length}` },
-              { id: "pages", label: `Pages · ${b.pages.length}` },
+              { id: "pages", label: `Sous-catégories · ${b.pages.length}` },
               { id: "droits", label: "Rôles et droits" },
               { id: "donnees", label: `Données · ${b.entities.length}` },
             ]}
@@ -604,18 +629,21 @@ function FeatureEditor({
         />
       </Field>
       <div className="flex flex-col gap-1.5">
-        <Sub>Pages</Sub>
+        <Sub>Sous-catégories</Sub>
         {b.pages.length === 0 ? (
-          <p className="text-caption text-tx3">Ce bloc n'a pas encore de page.</p>
+          <p className="text-caption text-tx3">
+            Ce bloc n'a pas encore de sous-catégorie (écran, back-end, données).
+          </p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
-            {b.pages.map((p) => (
+            {PAGE_KINDS.flatMap((k) => b.pages.filter((p) => p.kind === k)).map((p) => (
               <Chip
                 key={p.id}
                 on={x.pages.includes(p.id)}
+                title={PAGE_KIND_META[p.kind].label}
                 onClick={() => onChange({ ...x, pages: toggle(x.pages, p.id) })}
               >
-                {p.name}
+                {isScreen(p) ? p.name : `${p.name} · ${PAGE_KIND_META[p.kind].label}`}
               </Chip>
             ))}
           </div>
@@ -789,14 +817,17 @@ function PagesTab({
   selected: string | null;
   onSelect: (id: string | null) => void;
   onChange: (edit: (b: FBlock) => FBlock) => void;
-  onAdd: (name: string) => void;
+  onAdd: (name: string, kind: PageKind) => void;
 }) {
   const [as, setAs] = useState("");
+  const [kind, setKind] = useState<PageKind>("ecran");
   const color = blockColor(doc, b);
-  const layout = useMemo(() => pageLayout(b.pages), [b.pages]);
+  // Seuls les écrans ont un parcours de navigation.
+  const screens = useMemo(() => b.pages.filter(isScreen), [b.pages]);
+  const layout = useMemo(() => pageLayout(screens), [screens]);
   const nodes = useMemo<Node[]>(
     () =>
-      b.pages.map((p) => ({
+      screens.map((p) => ({
         id: p.id,
         type: "page",
         position: layout[p.id] ?? { x: 0, y: 0 },
@@ -810,13 +841,13 @@ function PagesTab({
           features: featuresOfPage(doc, p.id).length,
         } satisfies PageData,
       })),
-    [b.pages, layout, selected, doc, as, color],
+    [screens, layout, selected, doc, as, color],
   );
   const edges = useMemo<Edge[]>(
     () =>
-      b.pages.flatMap((p) =>
+      screens.flatMap((p) =>
         p.links
-          .filter((l) => b.pages.some((x) => x.id === l))
+          .filter((l) => screens.some((x) => x.id === l))
           .map((l) => ({
             id: `${p.id}>${l}`,
             source: p.id,
@@ -825,12 +856,12 @@ function PagesTab({
             // Retour en arrière (même colonne ou avant) : tracé en angles, plus lisible.
             ...((layout[l]?.x ?? 0) <= (layout[p.id]?.x ?? 0) ? { type: "smoothstep" } : {}),
             style:
-              as && !(p.roles.includes(as) && b.pages.find((x) => x.id === l)?.roles.includes(as))
+              as && !(p.roles.includes(as) && screens.find((x) => x.id === l)?.roles.includes(as))
                 ? { opacity: 0.25 }
                 : undefined,
           })),
       ),
-    [b.pages, as, layout],
+    [screens, as, layout],
   );
   const onConnect = (c: Connection) => {
     if (!c.source || !c.target || c.source === c.target) return;
@@ -855,120 +886,181 @@ function PagesTab({
     }));
   };
   // Liens vers d'autres blocs : affichés sous le parcours.
-  const outside = b.pages.flatMap((p) =>
+  const outside = screens.flatMap((p) =>
     p.links
-      .filter((l) => !b.pages.some((x) => x.id === l))
+      .filter((l) => !screens.some((x) => x.id === l))
       .map((l) => ({ from: p, to: l, block: blockOfPage(doc, l) })),
   );
 
   return (
     <>
-      <AddInput
-        placeholder="Nouvelle page (ex. Tableau de bord)"
-        label="Page"
-        onAdd={onAdd}
-        className="max-w-[560px]"
-      />
+      <div className="flex max-w-[680px] flex-wrap items-center gap-2">
+        <div className="flex gap-1" role="group" aria-label="Type de la sous-catégorie">
+          {PAGE_KINDS.map((k) => (
+            <Chip key={k} on={kind === k} title={PAGE_KIND_META[k].hint} onClick={() => setKind(k)}>
+              {PAGE_KIND_META[k].label}
+            </Chip>
+          ))}
+        </div>
+        <AddInput
+          placeholder={PAGE_KIND_META[kind].placeholder}
+          label="Ajouter"
+          onAdd={(name) => onAdd(name, kind)}
+          className="min-w-[280px] grow"
+        />
+      </div>
       {b.pages.length === 0 ? (
-        <EmptyCard icon="file" title="Aucune page dans ce bloc">
-          Listez les écrans du bloc, qui y accède et où l'on va ensuite. Chaque page peut recevoir
-          une maquette cliquable générée par l'IA.
+        <EmptyCard icon="file" title="Aucune sous-catégorie dans ce bloc">
+          Rangez les fonctionnalités du bloc par écran (qui y accède, où l'on va ensuite, maquette
+          cliquable générée par l'IA), ou par traitement back-end et ensemble de données, sans
+          interface.
         </EmptyCard>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-caption text-tx3">Voir en tant que</span>
-            <Chip on={!as} onClick={() => setAs("")}>
-              Tous les rôles
-            </Chip>
-            {doc.roles.map((r) => (
-              <Chip key={r.id} on={as === r.id} onClick={() => setAs(as === r.id ? "" : r.id)}>
-                {r.name}
-              </Chip>
-            ))}
-          </div>
-          <Card className="archi-canvas h-[320px] overflow-hidden p-0">
-            <ReactFlowProvider>
-              <ReactFlow
-                nodes={nodes}
-                edges={edges}
-                nodeTypes={pageNodeTypes}
-                onConnect={onConnect}
-                onEdgesChange={onEdgesChange}
-                onNodeClick={(_, n) => onSelect(n.id)}
-                onPaneClick={() => onSelect(null)}
-                deleteKeyCode={["Delete", "Backspace"]}
-                nodesDraggable={false}
-                fitView
-                fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
-                minZoom={0.3}
-                maxZoom={1.5}
-                proOptions={{ hideAttribution: true }}
-              />
-            </ReactFlowProvider>
-          </Card>
-          <p className="-mt-2 text-caption text-tx3">
-            Parcours de navigation : tirez du bord droit d'une page vers une autre pour ajouter un
-            lien ; sélectionnez une flèche puis Suppr. pour le retirer.
-          </p>
-          {outside.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-caption text-tx3">
-              Vers d'autres blocs :
-              {outside.map((o) => (
-                <Chip
-                  key={`${o.from.id}>${o.to}`}
-                  color={o.block ? blockColor(doc, o.block) : undefined}
-                >
-                  {o.from.name} → {pageName(doc, o.to)}
+          {screens.length > 0 && (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-caption text-tx3">Voir en tant que</span>
+                <Chip on={!as} onClick={() => setAs("")}>
+                  Tous les rôles
                 </Chip>
-              ))}
-            </div>
-          )}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2.5">
-            {b.pages.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => onSelect(p.id)}
-                className={cn(
-                  "flex flex-col gap-1.5 rounded-card border bg-panel px-3.5 py-3 text-left hover:border-line2",
-                  selected === p.id ? "border-clay ring-2 ring-clay/25" : "border-line",
-                  as && !p.roles.includes(as) && "opacity-45",
-                )}
-              >
-                <span className="flex items-center gap-1.5 text-body-sm font-semibold text-tx">
-                  <Icon name="file" size={13} className="text-tx3" />
-                  <span className="truncate">{p.name}</span>
-                  <span className="grow" />
-                  {p.maquette ? (
-                    <Badge tone="green" icon="eye">
-                      Maquette
-                    </Badge>
-                  ) : (
-                    <Badge tone="neutral">Sans maquette</Badge>
-                  )}
-                </span>
-                {p.description && (
-                  <span className="line-clamp-2 text-caption leading-[1.5] text-tx2">
-                    {p.description}
-                  </span>
-                )}
-                <span className="flex flex-wrap gap-1">
-                  {p.roles.map((r) => (
-                    <Chip key={r}>{roleName(doc, r)}</Chip>
+                {doc.roles.map((r) => (
+                  <Chip key={r.id} on={as === r.id} onClick={() => setAs(as === r.id ? "" : r.id)}>
+                    {r.name}
+                  </Chip>
+                ))}
+              </div>
+              <Card className="archi-canvas h-[320px] overflow-hidden p-0">
+                <ReactFlowProvider>
+                  <ReactFlow
+                    nodes={nodes}
+                    edges={edges}
+                    nodeTypes={pageNodeTypes}
+                    onConnect={onConnect}
+                    onEdgesChange={onEdgesChange}
+                    onNodeClick={(_, n) => onSelect(n.id)}
+                    onPaneClick={() => onSelect(null)}
+                    deleteKeyCode={["Delete", "Backspace"]}
+                    nodesDraggable={false}
+                    fitView
+                    fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+                    minZoom={0.3}
+                    maxZoom={1.5}
+                    proOptions={{ hideAttribution: true }}
+                  />
+                </ReactFlowProvider>
+              </Card>
+              <p className="-mt-2 text-caption text-tx3">
+                Parcours de navigation des écrans : tirez du bord droit d'un écran vers un autre
+                pour ajouter un lien ; sélectionnez une flèche puis Suppr. pour le retirer.
+              </p>
+              {outside.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-caption text-tx3">
+                  Vers d'autres blocs :
+                  {outside.map((o) => (
+                    <Chip
+                      key={`${o.from.id}>${o.to}`}
+                      color={o.block ? blockColor(doc, o.block) : undefined}
+                    >
+                      {o.from.name} → {pageName(doc, o.to)}
+                    </Chip>
                   ))}
-                </span>
-                {p.links.length > 0 && (
-                  <span className="truncate text-caption text-tx3">
-                    → {p.links.map((l) => pageName(doc, l)).join(", ")}
+                </div>
+              )}
+            </>
+          )}
+          {PAGE_KINDS.map((k) => {
+            const items = b.pages.filter((p) => p.kind === k);
+            if (!items.length) return null;
+            return (
+              <section key={k} className="flex flex-col gap-2">
+                <h3 className="flex items-center gap-1.5 text-body-sm font-semibold text-tx2">
+                  <Icon name={PAGE_KIND_META[k].icon} size={13} className="text-tx3" />
+                  {k === "ecran" ? "Écrans" : PAGE_KIND_META[k].label}
+                  <span className="font-normal text-tx3">
+                    {items.length} · {PAGE_KIND_META[k].hint}
                   </span>
-                )}
-              </button>
-            ))}
-          </div>
+                </h3>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2.5">
+                  {items.map((p) => (
+                    <PageCard
+                      key={p.id}
+                      doc={doc}
+                      page={p}
+                      on={selected === p.id}
+                      dim={!!as && isScreen(p) && !p.roles.includes(as)}
+                      onClick={() => onSelect(p.id)}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
         </>
       )}
     </>
+  );
+}
+
+function PageCard({
+  doc,
+  page: p,
+  on,
+  dim,
+  onClick,
+}: {
+  doc: Fonctionnel;
+  page: FPage;
+  on: boolean;
+  dim: boolean;
+  onClick: () => void;
+}) {
+  const features = featuresOfPage(doc, p.id).length;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex flex-col gap-1.5 rounded-card border bg-panel px-3.5 py-3 text-left hover:border-line2",
+        on ? "border-clay ring-2 ring-clay/25" : "border-line",
+        dim && "opacity-45",
+      )}
+    >
+      <span className="flex items-center gap-1.5 text-body-sm font-semibold text-tx">
+        <Icon name={PAGE_KIND_META[p.kind].icon} size={13} className="text-tx3" />
+        <span className="truncate">{p.name}</span>
+        <span className="grow" />
+        {!isScreen(p) ? (
+          <Badge tone="muted">{PAGE_KIND_META[p.kind].label}</Badge>
+        ) : p.maquette ? (
+          <Badge tone="green" icon="eye">
+            Maquette
+          </Badge>
+        ) : (
+          <Badge tone="neutral">Sans maquette</Badge>
+        )}
+      </span>
+      {p.description && (
+        <span className="line-clamp-2 text-caption leading-[1.5] text-tx2">{p.description}</span>
+      )}
+      {isScreen(p) && p.roles.length > 0 && (
+        <span className="flex flex-wrap gap-1">
+          {p.roles.map((r) => (
+            <Chip key={r}>{roleName(doc, r)}</Chip>
+          ))}
+        </span>
+      )}
+      {p.links.length > 0 && (
+        <span className="truncate text-caption text-tx3">
+          → {p.links.map((l) => pageName(doc, l)).join(", ")}
+        </span>
+      )}
+      <span className="text-caption text-tx3">
+        {features
+          ? `${features} fonctionnalité${features > 1 ? "s" : ""}`
+          : "Aucune fonctionnalité"}
+      </span>
+    </button>
   );
 }
 
@@ -979,6 +1071,7 @@ function PageEditor({
   designs,
   canGenerate,
   onChange,
+  onKind,
   onRemove,
   onOpenFeature,
   onGenerate,
@@ -990,17 +1083,46 @@ function PageEditor({
   designs: DesignOption[];
   canGenerate: boolean;
   onChange: (next: FPage) => void;
+  onKind: (kind: PageKind) => void;
   onRemove: () => void;
   onOpenFeature: (id: string) => void;
   onGenerate: () => void;
-  onOpenMaquette: (artefact: string) => void;
+  onOpenMaquette: (artefact: string, screen?: string) => void;
 }) {
-  const others = allPages(doc).filter((x) => x.id !== p.id && !p.links.includes(x.id));
+  const screen = isScreen(p);
+  const others = allPages(doc).filter(
+    (x) => x.id !== p.id && isScreen(x) && !p.links.includes(x.id),
+  );
   const incoming = incomingPages(doc, p.id);
   const features = featuresOfPage(doc, p.id);
   const maquette = p.maquette ? designs.find((d) => d.id === p.maquette) : null;
+  // Écran dessiné dans la maquette de son bloc (sinon : ancienne maquette d'un seul écran).
+  const inBlock = !!p.maquette && p.maquette === b.maquette;
   return (
-    <Panel title="Page" icon="file">
+    <Panel
+      title={screen ? "Écran" : PAGE_KIND_META[p.kind].label}
+      icon={PAGE_KIND_META[p.kind].icon}
+    >
+      <div className="flex flex-col gap-1.5">
+        <Sub>Type</Sub>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Type de la sous-catégorie">
+          {PAGE_KINDS.map((k) => (
+            <Chip
+              key={k}
+              on={p.kind === k}
+              title={PAGE_KIND_META[k].hint}
+              onClick={() => p.kind !== k && onKind(k)}
+            >
+              {PAGE_KIND_META[k].label}
+            </Chip>
+          ))}
+        </div>
+        {!screen && (
+          <p className="text-caption text-tx3">
+            Sans interface : ni rôles d'accès, ni navigation, ni maquette.
+          </p>
+        )}
+      </div>
       <Field label="Nom" htmlFor="page-name">
         <Input
           id="page-name"
@@ -1009,7 +1131,10 @@ function PageEditor({
           onChange={(e) => onChange({ ...p, name: e.target.value })}
         />
       </Field>
-      <Field label="Ce qu'on y voit, ce qu'on y fait" htmlFor="page-desc">
+      <Field
+        label={screen ? "Ce qu'on y voit, ce qu'on y fait" : "Ce qu'il fait"}
+        htmlFor="page-desc"
+      >
         <Textarea
           id="page-desc"
           rows={3}
@@ -1017,68 +1142,72 @@ function PageEditor({
           onChange={(e) => onChange({ ...p, description: e.target.value })}
         />
       </Field>
-      <div className="flex flex-col gap-1.5">
-        <Sub>Rôles qui y accèdent</Sub>
-        {doc.roles.length === 0 ? (
-          <p className="text-caption text-tx3">Aucun rôle défini (onglet Rôles et droits).</p>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {doc.roles.map((r) => (
-              <Chip
-                key={r.id}
-                on={p.roles.includes(r.id)}
-                onClick={() => onChange({ ...p, roles: toggle(p.roles, r.id) })}
-              >
-                {r.name}
-              </Chip>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Sub>Mène à</Sub>
-        <div className="flex flex-wrap gap-1.5">
-          {p.links.map((l) => (
-            <Chip
-              key={l}
-              on
-              title="Cliquer pour retirer le lien"
-              onClick={() => onChange({ ...p, links: p.links.filter((x) => x !== l) })}
-            >
-              {pageName(doc, l)} ×
-            </Chip>
-          ))}
-        </div>
-        <Select
-          size="sm"
-          value=""
-          aria-label="Ajouter une page de destination"
-          onChange={(e) =>
-            e.target.value && onChange({ ...p, links: [...p.links, e.target.value] })
-          }
-        >
-          <option value="">Ajouter une destination…</option>
-          {doc.blocks.map((blk) => {
-            const pages = others.filter((x) => blk.pages.includes(x));
-            return pages.length ? (
-              <optgroup key={blk.id} label={blk.name}>
-                {pages.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
+      {screen && (
+        <>
+          <div className="flex flex-col gap-1.5">
+            <Sub>Rôles qui y accèdent</Sub>
+            {doc.roles.length === 0 ? (
+              <p className="text-caption text-tx3">Aucun rôle défini (onglet Rôles et droits).</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {doc.roles.map((r) => (
+                  <Chip
+                    key={r.id}
+                    on={p.roles.includes(r.id)}
+                    onClick={() => onChange({ ...p, roles: toggle(p.roles, r.id) })}
+                  >
+                    {r.name}
+                  </Chip>
                 ))}
-              </optgroup>
-            ) : null;
-          })}
-        </Select>
-        {incoming.length > 0 && (
-          <p className="text-caption text-tx3">
-            On y arrive depuis : {incoming.map((x) => x.name).join(", ")}
-          </p>
-        )}
-      </div>
+              </div>
+            )}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Sub>Mène à</Sub>
+            <div className="flex flex-wrap gap-1.5">
+              {p.links.map((l) => (
+                <Chip
+                  key={l}
+                  on
+                  title="Cliquer pour retirer le lien"
+                  onClick={() => onChange({ ...p, links: p.links.filter((x) => x !== l) })}
+                >
+                  {pageName(doc, l)} ×
+                </Chip>
+              ))}
+            </div>
+            <Select
+              size="sm"
+              value=""
+              aria-label="Ajouter une page de destination"
+              onChange={(e) =>
+                e.target.value && onChange({ ...p, links: [...p.links, e.target.value] })
+              }
+            >
+              <option value="">Ajouter une destination…</option>
+              {doc.blocks.map((blk) => {
+                const pages = others.filter((x) => blk.pages.includes(x));
+                return pages.length ? (
+                  <optgroup key={blk.id} label={blk.name}>
+                    {pages.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null;
+              })}
+            </Select>
+            {incoming.length > 0 && (
+              <p className="text-caption text-tx3">
+                On y arrive depuis : {incoming.map((x) => x.name).join(", ")}
+              </p>
+            )}
+          </div>
+        </>
+      )}
       <div className="flex flex-col gap-1.5">
-        <Sub>Fonctionnalités de la page</Sub>
+        <Sub>Fonctionnalités</Sub>
         {features.length === 0 && (
           <p className="text-caption text-tx3">Aucune : rattachez-en depuis une fonctionnalité.</p>
         )}
@@ -1094,80 +1223,96 @@ function PageEditor({
           </button>
         ))}
       </div>
-      <div className="flex flex-col gap-2 rounded-control border border-line p-3">
-        <Sub>Maquette</Sub>
-        {p.maquette ? (
-          <>
-            <span className="flex items-center gap-1.5 text-body-sm text-tx">
-              <Icon name="eye" size={13} className="text-green" />
-              {maquette?.name ?? p.maquette}
-            </span>
-            <div className="flex flex-wrap gap-1.5">
+      {screen && (
+        <div className="flex flex-col gap-2 rounded-control border border-line p-3">
+          <Sub>Maquette</Sub>
+          {p.maquette ? (
+            <>
+              <span className="flex items-center gap-1.5 text-body-sm text-tx">
+                <Icon name="eye" size={13} className="text-green" />
+                {inBlock ? "Dessiné dans la maquette du bloc" : (maquette?.name ?? p.maquette)}
+              </span>
+              {!inBlock && (
+                <p className="text-caption leading-[1.5] text-tx3">
+                  Maquette à part, faite pour cet écran seul. Demandez au chat de la reprendre dans
+                  la maquette du bloc.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon="eye"
+                  onClick={() => onOpenMaquette(p.maquette!, inBlock ? p.id : undefined)}
+                >
+                  Ouvrir cet écran
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="sparkle"
+                  disabled={!canGenerate}
+                  title={
+                    canGenerate
+                      ? "L'IA redessine cet écran, sans toucher aux autres"
+                      : "Enregistrez d'abord vos modifications"
+                  }
+                  onClick={onGenerate}
+                >
+                  Refaire cet écran
+                </Button>
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => onChange({ ...p, maquette: null })}
+                >
+                  Détacher
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-caption leading-[1.5] text-tx3">
+                {b.maquette
+                  ? "L'IA ajoute cet écran à la maquette du bloc, une app HTML cliquable : ses boutons mènent aux écrans liés."
+                  : "L'IA crée la maquette du bloc, une app HTML cliquable rangée dans les Artefacts, avec cet écran pour commencer ; les suivants s'y ajoutent."}
+              </p>
               <Button
                 size="sm"
-                variant="secondary"
-                icon="eye"
-                onClick={() => onOpenMaquette(p.maquette!)}
-              >
-                Ouvrir la maquette
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
+                variant="primary"
                 icon="sparkle"
                 disabled={!canGenerate}
-                title={
-                  canGenerate
-                    ? "L'IA modifie la maquette existante"
-                    : "Enregistrez d'abord vos modifications"
-                }
+                title={canGenerate ? undefined : "Enregistrez d'abord vos modifications"}
                 onClick={onGenerate}
               >
-                Régénérer
+                {b.maquette ? "Ajouter cet écran à la maquette" : "Créer la maquette du bloc"}
               </Button>
-              <Button size="sm" variant="quiet" onClick={() => onChange({ ...p, maquette: null })}>
-                Détacher
-              </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="text-caption leading-[1.5] text-tx3">
-              Une page HTML cliquable, dessinée par l'IA à partir de la page, de ses rôles, de ses
-              fonctionnalités et de sa navigation, rangée dans les Artefacts.
-            </p>
-            <Button
-              size="sm"
-              variant="primary"
-              icon="sparkle"
-              disabled={!canGenerate}
-              title={canGenerate ? undefined : "Enregistrez d'abord vos modifications"}
-              onClick={onGenerate}
-            >
-              Générer la maquette avec l'IA
-            </Button>
-            {designs.length > 0 && (
-              <Select
-                size="sm"
-                value=""
-                aria-label="Associer un design existant"
-                onChange={(e) => e.target.value && onChange({ ...p, maquette: e.target.value })}
-              >
-                <option value="">Ou associer un design existant…</option>
-                {designs.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </>
-        )}
-      </div>
+              {designs.length > 0 && (
+                <Select
+                  size="sm"
+                  value=""
+                  aria-label="Associer un design existant"
+                  onChange={(e) => e.target.value && onChange({ ...p, maquette: e.target.value })}
+                >
+                  <option value="">Ou associer un design existant…</option>
+                  {designs.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <span className="mono text-caption text-tx3">
         {p.id} · {b.name}
       </span>
-      <DeleteButton label="Supprimer la page" onConfirm={onRemove} />
+      <DeleteButton
+        label={screen ? "Supprimer l'écran" : "Supprimer la sous-catégorie"}
+        onConfirm={onRemove}
+      />
     </Panel>
   );
 }
@@ -1281,14 +1426,14 @@ function RightsTab({
           Accès aux pages
           <span className="font-normal text-tx3">pages visibles par chaque rôle</span>
         </h3>
-        {b.pages.length === 0 ? (
-          <p className="text-body-sm text-tx3">Aucune page dans ce bloc.</p>
+        {!b.pages.some(isScreen) ? (
+          <p className="text-body-sm text-tx3">Aucun écran dans ce bloc.</p>
         ) : (
           <Card className="overflow-x-auto p-0">
             <table className="w-full border-collapse">
               <thead className="border-b border-line">{head}</thead>
               <tbody>
-                {b.pages.map((p) => (
+                {b.pages.filter(isScreen).map((p) => (
                   <tr key={p.id} className="border-b border-line last:border-0">
                     <td className="sticky left-0 bg-panel px-3 py-1.5">
                       <button

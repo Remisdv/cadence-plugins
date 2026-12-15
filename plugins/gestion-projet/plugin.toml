@@ -252,7 +252,7 @@ context = "fonctionnel"
 
 [[actions]]
 id = "generer-maquette"
-label = "Générer la maquette avec l'IA"
+label = "Dessiner l'écran dans la maquette du bloc"
 skill = "generer-maquette"
 mode = "chat"
 context = "fonctionnel"

@@ -39,7 +39,9 @@ dépôt travailler.
       "color": "#3b82f6", "services": ["web"], "x": 0, "y": 0,
       "pages": [
         { "id": "ec-commandes", "name": "Mes commandes", "description": "…",
-          "roles": ["client"], "links": ["ec-catalogue"], "maquette": "id-artefact" }
+          "roles": ["client"], "links": ["ec-catalogue"], "maquette": "id-artefact" },
+        { "id": "ec-relances", "name": "Relances automatiques", "kind": "backend",
+          "description": "Mail au client quand une commande change de statut." }
       ],
       "features": [
         { "id": "ec-suivre", "title": "Suivre mes commandes", "role": "client",
@@ -58,7 +60,8 @@ dépôt travailler.
 Règles : identifiants en minuscules, chiffres, `-` ou `_` (40 au plus) ; pages et fonctionnalités
 uniques dans **tout** le document (préfixe court du bloc : `ec-`, `bo-`) ; `priority` parmi `must`,
 `should`, `could`, `wont` ; `access` : `lecture` ou `ecriture` (rôle absent = aucun accès) ;
-`links` et `pages` désignent des pages existantes ; `services` : ids de `architecture_get`.
+`links` et `pages` désignent des pages existantes ; `kind` d'une page : `ecran` (défaut, à omettre),
+`backend` ou `donnees` (sans interface : ni `roles`, ni `links`, ni `maquette`) ; `services` : ids de `architecture_get`.
 
 ## Démarche
 
@@ -72,7 +75,10 @@ uniques dans **tout** le document (préfixe court du bloc : `ec-`, `bo-`) ; `pri
    - **blocs** : 3 à 8 gros blocs compréhensibles par le client ; place les nouveaux à côté des
      autres (`x`, `y` espacés d'environ 350 × 250) ; rattache les services techniques ;
    - **flux** : un par échange réel, avec ce qui circule (`data` = noms d'entités) ;
-   - **pages** : les écrans de chaque bloc à interface, leurs rôles et la navigation (`links`) ;
+   - **pages** : les sous-catégories de chaque bloc, qui rangent ses fonctionnalités : les écrans
+     (rôles, navigation `links`), et pour ce qui n'a pas d'interface des parties `backend`
+     (API, tâche planifiée, règle métier) ou `donnees` (stockage, mise en forme) ; toute
+     fonctionnalité est rangée dans au moins une ;
    - **fonctionnalités** : « En tant que <rôle>, je veux… afin de… », 2 à 4 critères
      d'acceptation testables, priorité MoSCoW argumentée (le minimum livrable en `must`), pages
      concernées, droits de chaque rôle ;

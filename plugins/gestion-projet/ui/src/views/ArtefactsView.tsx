@@ -30,6 +30,7 @@ import {
   filterArtefacts,
   groupByService,
   importContext,
+  withScreen,
   type Artefact,
   type ArtefactDetail,
   type ArtefactKind,
@@ -58,7 +59,8 @@ export function ArtefactsView({ params = {} }: { params?: Record<string, string>
   const [tick, setTick] = useState(0);
   const [dialog, setDialog] = useState<DialogMode | null>(null);
   const [requesting, setRequesting] = useState(false);
-  // `{ artefact }` (lien depuis une page de l'architecture fonctionnelle) : ouvert d'emblée.
+  // `{ artefact, screen }` (lien depuis un écran de l'architecture fonctionnelle) : ouvert
+  // d'emblée, sur l'écran demandé quand c'est la maquette d'un bloc.
   const [open, setOpen] = useState<string | null>(params.artefact || null);
   const [kind, setKind] = useState<ArtefactKind | "all">("all");
   const [service, setService] = useState("all");
@@ -91,6 +93,7 @@ export function ArtefactsView({ params = {} }: { params?: Record<string, string>
         key={opened.id}
         repo={repo}
         artefact={opened}
+        screen={opened.id === params.artefact ? params.screen : undefined}
         service={serviceOf(opened.service)}
         catalog={catalog}
         onEdit={(mode) => setDialog(mode)}
@@ -389,6 +392,7 @@ function LegacyDesigns({
 function Viewer({
   repo,
   artefact: a,
+  screen,
   service,
   catalog,
   onEdit,
@@ -396,6 +400,8 @@ function Viewer({
 }: {
   repo: string;
   artefact: Artefact;
+  /** Écran à afficher d'emblée (maquette d'un bloc). */
+  screen?: string;
   service: ArchiService | null;
   catalog: Catalog | null;
   onEdit: (mode: DialogMode) => void;
@@ -500,7 +506,7 @@ function Viewer({
       {detail?.content && (
         <ArtefactFrame
           title={a.name}
-          html={detail.content}
+          html={file ? detail.content : withScreen(detail.content, screen)}
           pages={detail.pages}
           current={detail.file ?? null}
           onPick={setFile}

@@ -67,12 +67,14 @@ function seed(): Fonctionnel {
           "Le site où les clients professionnels commandent et suivent leurs livraisons.",
         color: "#3b82f6",
         services: ["web"],
+        maquette: "ecrans-du-front",
         x: 0,
         y: 0,
         pages: [
           {
             id: "ec-connexion",
             name: "Connexion",
+            kind: "ecran",
             description: "Identifiant, mot de passe, mot de passe oublié.",
             roles: ["client", "commercial"],
             links: ["ec-catalogue"],
@@ -80,6 +82,7 @@ function seed(): Fonctionnel {
           {
             id: "ec-catalogue",
             name: "Catalogue",
+            kind: "ecran",
             description: "Produits par rayon, prix du client, stock disponible, ajout au panier.",
             roles: ["client", "commercial"],
             links: ["ec-panier", "ec-commandes"],
@@ -87,6 +90,7 @@ function seed(): Fonctionnel {
           {
             id: "ec-panier",
             name: "Panier",
+            kind: "ecran",
             description: "Lignes, quantités, créneau de livraison, validation.",
             roles: ["client"],
             links: ["ec-commandes", "ec-catalogue"],
@@ -94,6 +98,7 @@ function seed(): Fonctionnel {
           {
             id: "ec-commandes",
             name: "Mes commandes",
+            kind: "ecran",
             description: "Commandes en cours et passées, statut, date de livraison, factures.",
             roles: ["client", "commercial"],
             links: ["ec-catalogue", "ec-compte"],
@@ -102,6 +107,7 @@ function seed(): Fonctionnel {
           {
             id: "ec-compte",
             name: "Mon compte",
+            kind: "ecran",
             description: "Coordonnées, adresses de livraison, utilisateurs de l'établissement.",
             roles: ["client"],
             links: ["ec-commandes"],
@@ -192,6 +198,7 @@ function seed(): Fonctionnel {
           {
             id: "bo-tableau",
             name: "Tableau de bord",
+            kind: "ecran",
             description: "Commandes du jour, ruptures, chiffre d'affaires.",
             roles: ["admin", "commercial", "operateur"],
             links: ["bo-commandes", "bo-clients"],
@@ -199,6 +206,7 @@ function seed(): Fonctionnel {
           {
             id: "bo-commandes",
             name: "Commandes",
+            kind: "ecran",
             description: "Toutes les commandes, filtres par statut et par client.",
             roles: ["admin", "commercial", "operateur"],
             links: ["bo-preparation"],
@@ -206,6 +214,7 @@ function seed(): Fonctionnel {
           {
             id: "bo-preparation",
             name: "Préparation",
+            kind: "ecran",
             description: "Liste de préparation, colisage, bon de transport.",
             roles: ["operateur"],
             links: ["bo-commandes"],
@@ -213,6 +222,7 @@ function seed(): Fonctionnel {
           {
             id: "bo-clients",
             name: "Clients et grilles tarifaires",
+            kind: "ecran",
             description: "Fiches clients, remises négociées, utilisateurs.",
             roles: ["admin", "commercial"],
             links: [],
@@ -281,14 +291,33 @@ function seed(): Fonctionnel {
         services: ["api"],
         x: 470,
         y: 170,
-        pages: [],
+        pages: [
+          {
+            id: "api-securite",
+            name: "Authentification et droits",
+            kind: "backend",
+            description: "Sessions, contrôle des droits de chaque rôle sur chaque route.",
+            roles: [],
+            links: [],
+          },
+          {
+            id: "api-tarifs",
+            name: "Moteur de prix",
+            kind: "backend",
+            description: "Grilles tarifaires, remises, arrondis.",
+            roles: [],
+            links: [],
+          },
+        ],
         features: [
           feature("api-auth", "Authentifier et contrôler les droits", null, "", "", "must", {
             criteria: ["Session de 8 h", "Droits de chaque rôle vérifiés côté serveur"],
             issues: [158],
+            pages: ["api-securite"],
           }),
           feature("api-prix", "Calculer le prix client", null, "", "", "must", {
             criteria: ["Remise de la grille appliquée", "Prix arrondi au centime"],
+            pages: ["api-tarifs"],
           }),
         ],
         entities: [
@@ -303,7 +332,25 @@ function seed(): Fonctionnel {
         services: ["db"],
         x: 940,
         y: 170,
-        pages: [],
+        pages: [
+          {
+            id: "st-base",
+            name: "Base commandes et clients",
+            kind: "donnees",
+            description:
+              "Commandes, clients, grilles tarifaires et catalogue, sauvegardés chaque nuit.",
+            roles: [],
+            links: [],
+          },
+          {
+            id: "st-archives",
+            name: "Archives des factures",
+            kind: "donnees",
+            description: "PDF des factures, conservés dix ans.",
+            roles: [],
+            links: [],
+          },
+        ],
         features: [
           feature(
             "st-sauvegarde",
@@ -312,8 +359,11 @@ function seed(): Fonctionnel {
             "une sauvegarde chiffrée chaque nuit",
             "restaurer le service en moins de 4 h",
             "must",
+            { pages: ["st-base"] },
           ),
-          feature("st-factures", "Conserver les factures dix ans", null, "", "", "must"),
+          feature("st-factures", "Conserver les factures dix ans", null, "", "", "must", {
+            pages: ["st-archives", "st-base"],
+          }),
         ],
         entities: [
           {
@@ -437,7 +487,17 @@ export function fonctionnelTools(deps: {
       version++;
       return { repo, branch: "main", sha: sha(), created, fonctionnel: doc };
     },
-    fonctionnel_link: ({ repo, feature: fid, add_issues, remove_issues, page, maquette }: Args) => {
+    fonctionnel_link: ({
+      repo,
+      feature: fid,
+      add_issues,
+      remove_issues,
+      page,
+      pages,
+      block,
+      maquette,
+    }: Args) => {
+      const screens = [page, ...((pages as string[]) ?? [])].filter(Boolean);
       if (!doc) throw new Error("Pas encore d'architecture fonctionnelle.");
       for (const b of doc.blocks) {
         for (const x of b.features)
@@ -446,7 +506,9 @@ export function fonctionnelTools(deps: {
               .filter((n) => !((remove_issues as number[]) ?? []).includes(n))
               .sort((p, q) => p - q);
           }
-        for (const p of b.pages) if (p.id === page) p.maquette = (maquette as string) || null;
+        if (b.id === block) b.maquette = (maquette as string) || null;
+        for (const p of b.pages)
+          if (screens.includes(p.id)) p.maquette = (maquette as string) || null;
       }
       version++;
       return { repo, sha: sha() };

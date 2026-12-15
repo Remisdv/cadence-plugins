@@ -3,8 +3,9 @@
 //! carte et reliés par des **flux** (libellé, sens, données transportées). On entre dans un bloc
 //! pour détailler :
 //!
-//! - ses **pages** (écrans) : rôles qui y accèdent, navigation vers d'autres pages, maquette
-//!   (identifiant d'un artefact design, voir `crate::artefacts`) ;
+//! - ses **pages**, sous-catégories qui rangent ses fonctionnalités : des écrans (rôles qui y
+//!   accèdent, navigation vers d'autres écrans, maquette : identifiant d'un artefact design, voir
+//!   `crate::artefacts`), ou des parties sans interface (`kind` : `backend`, `donnees`) ;
 //! - ses **fonctionnalités**, façon user stories (« En tant que <rôle>, je veux… afin de… »),
 //!   priorité MoSCoW, critères d'acceptation, pages où elles vivent, droits par rôle (matrice
 //!   rôles × fonctionnalités : aucun, lecture, écriture) et issues GitHub qui les réalisent ;
@@ -102,12 +103,16 @@ pub struct Block {
     /// `architecture_get`).
     #[serde(default)]
     pub services: Vec<String>,
+    /// Maquette du bloc : `id` d'un artefact design, une app HTML cliquable qui réunit ses écrans
+    /// (un écran dessiné y renvoie par sa `maquette`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maquette: Option<String>,
     /// Position sur la carte (pixels, coin haut gauche).
     #[serde(default)]
     pub x: f64,
     #[serde(default)]
     pub y: f64,
-    /// Pages (écrans) du bloc.
+    /// Pages du bloc : écrans, traitements back-end et données (sous-catégories).
     #[serde(default)]
     pub pages: Vec<Page>,
     /// Fonctionnalités (user stories) du bloc.
@@ -118,22 +123,54 @@ pub struct Block {
     pub entities: Vec<Entity>,
 }
 
+/// Type d'une page : écran (interface) ou partie sans interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PageKind {
+    /// Écran de l'interface : rôles, navigation, maquette.
+    #[default]
+    Ecran,
+    /// Traitement back-end sans interface (API, tâche planifiée, règle métier).
+    Backend,
+    /// Stockage ou mise en forme de données, sans interface.
+    Donnees,
+}
+
+impl PageKind {
+    pub fn is_ecran(&self) -> bool {
+        *self == PageKind::Ecran
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PageKind::Ecran => "Écran",
+            PageKind::Backend => "Back-end",
+            PageKind::Donnees => "Données",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Page {
     /// Identifiant unique dans tout le document (`ec-accueil`, `bo-commandes`).
     pub id: String,
-    /// Nom de la page (« Tableau de bord »).
+    /// Nom de la page (« Tableau de bord », « Import EDI nocturne »).
     pub name: String,
+    /// `ecran` (défaut), `backend` ou `donnees` : seuls les écrans ont rôles, navigation et
+    /// maquette.
+    #[serde(default, skip_serializing_if = "PageKind::is_ecran")]
+    pub kind: PageKind,
     /// Ce qu'on y voit et ce qu'on y fait.
     #[serde(default)]
     pub description: String,
     /// Rôles qui accèdent à la page (`id` de `roles`).
     #[serde(default)]
     pub roles: Vec<String>,
-    /// Navigation : pages atteintes depuis celle-ci (`id` de pages, de n'importe quel bloc).
+    /// Navigation : écrans atteints depuis celui-ci (`id` de pages, de n'importe quel bloc).
     #[serde(default)]
     pub links: Vec<String>,
-    /// Maquette de la page : `id` d'un artefact (catégorie design, voir `list_artefacts`).
+    /// Maquette de l'écran : `id` de l'artefact design où il est dessiné, en principe la maquette
+    /// de son bloc (ancienne maquette d'un seul écran sinon).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maquette: Option<String>,
 }
@@ -277,6 +314,11 @@ pub fn normalize(f: &mut Fonctionnel) {
             .map(|c| c.trim().to_lowercase())
             .filter(|c| !c.is_empty());
         b.services = clean_list(&b.services);
+        b.maquette = b
+            .maquette
+            .take()
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty());
         for p in &mut b.pages {
             p.id = p.id.trim().to_string();
             p.name = one_line(&p.name);
@@ -289,6 +331,11 @@ pub fn normalize(f: &mut Fonctionnel) {
                 .take()
                 .map(|m| m.trim().to_string())
                 .filter(|m| !m.is_empty());
+            if !p.kind.is_ecran() {
+                p.roles.clear();
+                p.links.clear();
+                p.maquette = None;
+            }
         }
         for x in &mut b.features {
             x.id = x.id.trim().to_string();
@@ -317,6 +364,17 @@ pub fn normalize(f: &mut Fonctionnel) {
             e.description = e.description.trim().to_string();
         }
         b.entities.retain(|e| !e.name.is_empty());
+    }
+    // La navigation ne mène qu'à des écrans.
+    let hidden: HashSet<String> = f
+        .blocks
+        .iter()
+        .flat_map(|b| b.pages.iter())
+        .filter(|p| !p.kind.is_ecran())
+        .map(|p| p.id.clone())
+        .collect();
+    for p in f.blocks.iter_mut().flat_map(|b| b.pages.iter_mut()) {
+        p.links.retain(|l| !hidden.contains(l));
     }
     for fl in &mut f.flows {
         fl.from = fl.from.trim().to_string();
@@ -718,6 +776,9 @@ pub fn render_markdown(f: &Fonctionnel, repo: &str) -> String {
         if !b.description.is_empty() {
             md.push_str(&format!("{}\n\n", b.description));
         }
+        if let Some(m) = &b.maquette {
+            md.push_str(&format!("Maquette du bloc : artefact `{m}`.\n\n"));
+        }
         if !b.services.is_empty() {
             md.push_str(&format!(
                 "Services techniques : {}.\n\n",
@@ -728,9 +789,21 @@ pub fn render_markdown(f: &Fonctionnel, repo: &str) -> String {
                     .join(", ")
             ));
         }
-        if !b.pages.is_empty() {
+        if b.pages.iter().any(|p| !p.kind.is_ecran()) {
+            md.push_str("### Sans interface\n\n| Partie | Type |\n| --- | --- |\n");
+            for p in b.pages.iter().filter(|p| !p.kind.is_ecran()) {
+                let name = if p.description.is_empty() {
+                    format!("**{}** (`{}`)", cell(&p.name), p.id)
+                } else {
+                    format!("**{}** (`{}`) : {}", cell(&p.name), p.id, cell(&p.description))
+                };
+                md.push_str(&format!("| {name} | {} |\n", p.kind.label()));
+            }
+            md.push('\n');
+        }
+        if b.pages.iter().any(|p| p.kind.is_ecran()) {
             md.push_str("### Pages\n\n| Page | Rôles | Mène à | Maquette |\n| --- | --- | --- | --- |\n");
-            for p in &b.pages {
+            for p in b.pages.iter().filter(|p| p.kind.is_ecran()) {
                 let roles: Vec<&str> = p.roles.iter().map(|r| role_name(f, r)).collect();
                 let links: Vec<&str> = p.links.iter().map(|l| page_name(f, l)).collect();
                 let name = if p.description.is_empty() {
@@ -774,7 +847,7 @@ pub fn render_markdown(f: &Fonctionnel, repo: &str) -> String {
                 md.push('\n');
                 if !x.pages.is_empty() {
                     let names: Vec<&str> = x.pages.iter().map(|p| page_name(f, p)).collect();
-                    md.push_str(&format!("  - Pages : {}\n", names.join(", ")));
+                    md.push_str(&format!("  - Où : {}\n", names.join(", ")));
                 }
                 for c in &x.criteria {
                     md.push_str(&format!("  - [ ] {c}\n"));
@@ -876,6 +949,7 @@ mod tests {
                     description: "Site des clients.".into(),
                     color: Some("#2563EB".into()),
                     services: vec!["web".into(), "web".into()],
+                    maquette: Some(" maquette-front ".into()),
                     x: 10.4,
                     y: 20.6,
                     pages: vec![
@@ -1015,6 +1089,36 @@ mod tests {
                 })
             },
             "Entité en double",
+        );
+    }
+
+    #[test]
+    fn keeps_parts_without_interface_apart_from_screens() {
+        let mut f = sample();
+        // « Mes commandes » devient un traitement back-end : ni rôles, ni navigation, ni maquette,
+        // et l'accueil n'y mène plus.
+        let pg = page_mut(&mut f, "ec-commandes").unwrap();
+        pg.kind = PageKind::Backend;
+        normalize(&mut f);
+        validate(&f).unwrap();
+        let pg = page_mut(&mut f, "ec-commandes").unwrap().clone();
+        assert!(pg.roles.is_empty() && pg.links.is_empty() && pg.maquette.is_none());
+        assert!(
+            f.blocks[0].pages[0].links.is_empty(),
+            "plus de lien vers une partie sans écran"
+        );
+        // Le type n'est écrit que s'il n'est pas « écran », et relu.
+        let json = serde_json::to_value(&f).unwrap();
+        assert_eq!(json["blocks"][0]["pages"][1]["kind"], "backend");
+        assert!(json["blocks"][0]["pages"][0].get("kind").is_none());
+        let back: Fonctionnel = serde_json::from_value(json).unwrap();
+        assert_eq!(back.blocks[0].pages[1].kind, PageKind::Backend);
+        let md = render_markdown(&f, "o/r");
+        assert!(md.contains("### Sans interface"), "{md}");
+        assert!(md.contains("Maquette du bloc : artefact `maquette-front`."), "{md}");
+        assert!(
+            md.contains("| **Mes commandes** (`ec-commandes`) | Back-end |"),
+            "{md}"
         );
     }
 

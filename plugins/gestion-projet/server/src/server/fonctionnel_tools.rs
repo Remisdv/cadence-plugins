@@ -41,9 +41,15 @@ pub struct FonctionnelLinkParams {
     /// Numéros d'issues à détacher de la fonctionnalité.
     #[serde(default)]
     pub remove_issues: Vec<u32>,
-    /// Page dont on fixe la maquette (`id`).
+    /// Écran dont on fixe la maquette (`id`).
     pub page: Option<String>,
-    /// Maquette de la page : `id` d'un artefact (list_artefacts) ; chaîne vide : retirer.
+    /// Autres écrans qui reçoivent la même maquette (`id`), par exemple tous les écrans réunis
+    /// dans la maquette du bloc.
+    #[serde(default)]
+    pub pages: Vec<String>,
+    /// Bloc dont on fixe la maquette (`id`) : l'app cliquable qui réunit ses écrans.
+    pub block: Option<String>,
+    /// Maquette : `id` d'un artefact design (list_artefacts) ; chaîne vide : retirer.
     pub maquette: Option<String>,
 }
 
@@ -160,7 +166,7 @@ fn levels() -> Value {
 #[tool_router(router = fonctionnel_router, vis = "pub(crate)")]
 impl GestionProjet {
     #[tool(
-        description = "Architecture fonctionnelle du projet (recueil du besoin), à lire avant de rédiger des issues, un planning, une maquette ou du code d'interface : rôles du projet (client, admin…), blocs fonctionnels (front espace client, back-office, API, stockage, ingestion…) avec leurs services de l'architecture technique, leurs pages (rôles qui y accèdent, navigation, maquette = id d'artefact), leurs fonctionnalités en user stories (En tant que <rôle>, je veux… afin de…, priorité MoSCoW must/should/could/wont, critères d'acceptation, pages, droits par rôle lecture/ecriture, issues liées), leurs entités de données, et les flux entre blocs (libellé, sens, données). Rend aussi le `sha` (à renvoyer à fonctionnel_save), l'état des issues liées (`issues`), les services techniques connus (`services`) et des compteurs (`stats`). `block` : un seul bloc ; `markdown: true` : le FONCTIONNEL.md généré. Fichiers : architecture/fonctionnel.json et architecture/FONCTIONNEL.md de la branche par défaut.",
+        description = "Architecture fonctionnelle du projet (recueil du besoin), à lire avant de rédiger des issues, un planning, une maquette ou du code d'interface : rôles du projet (client, admin…), blocs fonctionnels (front espace client, back-office, API, stockage, ingestion…) avec leurs services de l'architecture technique, leurs pages, sous-catégories qui rangent les fonctionnalités (`kind` : ecran par défaut, avec rôles qui y accèdent, navigation, maquette = id d'artefact ; ou backend / donnees, sans interface), leurs fonctionnalités en user stories (En tant que <rôle>, je veux… afin de…, priorité MoSCoW must/should/could/wont, critères d'acceptation, pages, droits par rôle lecture/ecriture, issues liées), leurs entités de données, et les flux entre blocs (libellé, sens, données). Rend aussi le `sha` (à renvoyer à fonctionnel_save), l'état des issues liées (`issues`), les services techniques connus (`services`) et des compteurs (`stats`). `block` : un seul bloc ; `markdown: true` : le FONCTIONNEL.md généré. Fichiers : architecture/fonctionnel.json et architecture/FONCTIONNEL.md de la branche par défaut.",
         annotations(read_only_hint = true)
     )]
     async fn fonctionnel_get(&self, Parameters(p): Parameters<FonctionnelGetParams>) -> ToolResult {
@@ -259,7 +265,7 @@ impl GestionProjet {
     }
 
     #[tool(
-        description = "Lie des issues GitHub à une fonctionnalité de l'architecture fonctionnelle (`feature` + `add_issues` / `remove_issues`) et/ou fixe la maquette d'une page (`page` + `maquette` = id d'un artefact design, chaîne vide pour la retirer). Modifie seulement ces champs, sur la dernière version (un commit sur la branche par défaut). À appeler après avoir créé les issues d'une fonctionnalité (skill fonctionnel-vers-issues) ou rangé la maquette d'une page (skill generer-maquette).",
+        description = "Lie des issues GitHub à une fonctionnalité de l'architecture fonctionnelle (`feature` + `add_issues` / `remove_issues`) et/ou fixe une maquette (`maquette` = id d'un artefact design, chaîne vide pour la retirer) : celle d'un bloc (`block`, l'app cliquable qui réunit ses écrans) et/ou celle d'écrans (`page`, `pages` : les écrans dessinés dans cette maquette). Modifie seulement ces champs, sur la dernière version (un commit sur la branche par défaut). À appeler après avoir créé les issues d'une fonctionnalité (skill fonctionnel-vers-issues), dessiné un écran dans la maquette de son bloc (skill generer-maquette), ou regroupé d'anciennes maquettes d'écran dans celle du bloc.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true)
     )]
     async fn fonctionnel_link(&self, Parameters(p): Parameters<FonctionnelLinkParams>) -> ToolResult {
@@ -268,14 +274,23 @@ impl GestionProjet {
                 let repo = self.repo(&p.repo)?;
                 let feature = p.feature.as_deref().map(str::trim).filter(|f| !f.is_empty());
                 let page = p.page.as_deref().map(str::trim).filter(|f| !f.is_empty());
-                if feature.is_none() && page.is_none() {
-                    bail!("Rien à lier : précisez `feature` (avec add_issues / remove_issues) ou `page` (avec maquette).");
+                let mut screens: Vec<&str> = page.into_iter().collect();
+                for id in p.pages.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    if !screens.contains(&id) {
+                        screens.push(id);
+                    }
+                }
+                let block = p.block.as_deref().map(str::trim).filter(|f| !f.is_empty());
+                if feature.is_none() && screens.is_empty() && block.is_none() {
+                    bail!(
+                        "Rien à lier : précisez `feature` (avec add_issues / remove_issues), ou `block` / `page` / `pages` (avec maquette)."
+                    );
                 }
                 if feature.is_some() && p.add_issues.is_empty() && p.remove_issues.is_empty() {
                     bail!("Précisez les issues à lier (`add_issues`) ou à détacher (`remove_issues`).");
                 }
-                if page.is_some() && p.maquette.is_none() {
-                    bail!("Précisez la maquette de la page (`maquette` : id d'un artefact, ou \"\" pour la retirer).");
+                if (!screens.is_empty() || block.is_some()) && p.maquette.is_none() {
+                    bail!("Précisez la maquette (`maquette` : id d'un artefact, ou \"\" pour la retirer).");
                 }
                 let stored = self.load_fonctionnel(&repo).await?;
                 let mut doc = stored.doc.ok_or_else(|| {
@@ -290,10 +305,21 @@ impl GestionProjet {
                     x.issues.retain(|n| !p.remove_issues.contains(n));
                     parts.push(format!("issues de « {} »", x.title));
                 }
-                if let Some(id) = page {
+                if let Some(id) = block {
+                    let b = doc.blocks.iter_mut().find(|b| b.id == id).ok_or_else(|| {
+                        anyhow!("Bloc introuvable : « {id} ». Appelez fonctionnel_get pour la liste.")
+                    })?;
+                    b.maquette = p.maquette.clone();
+                    parts.push(format!("maquette du bloc « {} »", b.name));
+                }
+                for id in &screens {
+                    let id = *id;
                     let pg = fonctionnel::page_mut(&mut doc, id).ok_or_else(|| {
                         anyhow!("Page introuvable : « {id} ». Appelez fonctionnel_get pour la liste.")
                     })?;
+                    if !pg.kind.is_ecran() && p.maquette.as_deref().is_some_and(|m| !m.trim().is_empty()) {
+                        bail!("« {} » n'est pas un écran ({}) : pas de maquette.", pg.name, pg.kind.label());
+                    }
                     pg.maquette = p.maquette.clone();
                     parts.push(format!("maquette de « {} »", pg.name));
                 }
@@ -307,12 +333,21 @@ impl GestionProjet {
                 });
                 let page_value =
                     page.and_then(|id| doc.blocks.iter().flat_map(|b| b.pages.iter()).find(|x| x.id == id).cloned());
+                let block_value = block.and_then(|id| doc.blocks.iter().find(|b| b.id == id)).map(|b| {
+                    json!({
+                        "id": b.id,
+                        "name": b.name,
+                        "maquette": b.maquette,
+                        "pages": b.pages.iter().filter(|p| p.maquette.is_some()).map(|p| json!({ "id": p.id, "maquette": p.maquette })).collect::<Vec<_>>(),
+                    })
+                });
                 Ok(json!({
                     "repo": repo,
                     "sha": sha,
                     "commit": commit,
                     "feature": feature_value,
                     "page": page_value,
+                    "block": block_value,
                 }))
             }
             .await,
@@ -462,6 +497,8 @@ mod tests {
                 add_issues: vec![3, 1, 3],
                 remove_issues: vec![],
                 page: Some("ec-commandes".into()),
+                pages: vec![],
+                block: None,
                 maquette: Some("maquette-mes-commandes".into()),
             }))
             .await
@@ -483,6 +520,8 @@ mod tests {
                 add_issues: vec![],
                 remove_issues: vec![3],
                 page: Some("ec-commandes".into()),
+                pages: vec![],
+                block: None,
                 maquette: Some(String::new()),
             }))
             .await
@@ -497,6 +536,8 @@ mod tests {
                 add_issues: vec![1],
                 remove_issues: vec![],
                 page: None,
+                pages: vec![],
+                block: None,
                 maquette: None,
             }))
             .await
@@ -509,10 +550,52 @@ mod tests {
                 add_issues: vec![],
                 remove_issues: vec![],
                 page: None,
+                pages: vec![],
+                block: None,
                 maquette: None,
             }))
             .await
             .unwrap();
         assert!(error(&nothing).contains("Rien à lier"));
+
+        // Maquette d'un bloc et de ses écrans en un appel (regroupement d'anciennes maquettes).
+        let grouped = data(
+            &s.fonctionnel_link(Parameters(FonctionnelLinkParams {
+                repo: CRM.into(),
+                feature: None,
+                add_issues: vec![],
+                remove_issues: vec![],
+                page: None,
+                pages: vec!["ec-commandes".into(), " ec-commandes ".into()],
+                block: Some("espace-client".into()),
+                maquette: Some("maquette-espace-client".into()),
+            }))
+            .await
+            .unwrap(),
+        );
+        assert_eq!(grouped["block"]["maquette"], "maquette-espace-client");
+        assert_eq!(
+            grouped["block"]["pages"],
+            json!([{ "id": "ec-commandes", "maquette": "maquette-espace-client" }])
+        );
+        let got = data(&get(&s, None).await);
+        assert_eq!(
+            got["fonctionnel"]["blocks"][0]["maquette"],
+            "maquette-espace-client"
+        );
+        let no_block = s
+            .fonctionnel_link(Parameters(FonctionnelLinkParams {
+                repo: CRM.into(),
+                feature: None,
+                add_issues: vec![],
+                remove_issues: vec![],
+                page: None,
+                pages: vec![],
+                block: Some("absent".into()),
+                maquette: Some("x".into()),
+            }))
+            .await
+            .unwrap();
+        assert!(error(&no_block).contains("Bloc introuvable"));
     }
 }

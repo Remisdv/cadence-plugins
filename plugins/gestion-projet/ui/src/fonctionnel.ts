@@ -13,6 +13,8 @@ import type { IssueStatus } from "./domain";
 
 export type Priority = "must" | "should" | "could" | "wont";
 export type Access = "lecture" | "ecriture";
+/** Sous-catégorie d'un bloc : écran (page), traitement back-end ou données (sans interface). */
+export type PageKind = "ecran" | "backend" | "donnees";
 
 export interface FRole {
   id: string;
@@ -23,12 +25,14 @@ export interface FRole {
 export interface FPage {
   id: string;
   name: string;
+  /** Écran (défaut), back-end ou données : seuls les écrans ont rôles, navigation et maquette. */
+  kind: PageKind;
   description: string;
   /** Rôles qui accèdent à la page. */
   roles: string[];
-  /** Navigation : pages atteintes depuis celle-ci (tous blocs). */
+  /** Navigation : pages atteintes depuis celle-ci (tous blocs, écrans seulement). */
   links: string[];
-  /** Maquette : id d'un artefact design. */
+  /** Maquette : id de l'artefact design où l'écran est dessiné (en principe celle du bloc). */
   maquette?: string | null;
 }
 
@@ -43,7 +47,7 @@ export interface FFeature {
   benefit: string;
   priority: Priority;
   criteria: string[];
-  /** Pages où vit la fonctionnalité. */
+  /** Sous-catégories (pages, back-end, données) où vit la fonctionnalité. */
   pages: string[];
   /** Droits : rôle → lecture / écriture (absent : aucun). */
   access: Record<string, Access>;
@@ -65,6 +69,8 @@ export interface FBlock {
   color?: string | null;
   /** Services de l'architecture technique (ids). */
   services: string[];
+  /** Maquette du bloc : id d'un artefact design, app cliquable qui réunit ses écrans. */
+  maquette?: string | null;
   x: number;
   y: number;
   pages: FPage[];
@@ -118,6 +124,35 @@ export interface FonctionnelResponse {
 }
 
 /* ---------- Libellés ---------- */
+
+export const PAGE_KINDS: PageKind[] = ["ecran", "backend", "donnees"];
+
+export const PAGE_KIND_META: Record<
+  PageKind,
+  { label: string; icon: "file" | "settings" | "layers"; hint: string; placeholder: string }
+> = {
+  ecran: {
+    label: "Écran",
+    icon: "file",
+    hint: "une page de l'interface : rôles, navigation, maquette",
+    placeholder: "Nouvel écran (ex. Tableau de bord)",
+  },
+  backend: {
+    label: "Back-end",
+    icon: "settings",
+    hint: "traitement sans interface : API, tâche planifiée, règle métier",
+    placeholder: "Nouveau traitement (ex. Import EDI nocturne)",
+  },
+  donnees: {
+    label: "Données",
+    icon: "layers",
+    hint: "stockage ou mise en forme des données, sans interface",
+    placeholder: "Nouvel ensemble de données (ex. Entrepôt des ventes)",
+  },
+};
+
+/** Écran (a une interface), par opposition au back-end et aux données. */
+export const isScreen = (p: Pick<FPage, "kind">) => p.kind === "ecran";
 
 export const PRIORITIES: Priority[] = ["must", "should", "could", "wont"];
 
@@ -188,6 +223,7 @@ export function prepare(f: Partial<Fonctionnel> | null | undefined): Fonctionnel
       y: b.y ?? Math.floor(i / 3) * 230,
       pages: (b.pages ?? []).map((p) => ({
         ...p,
+        kind: PAGE_KINDS.includes(p.kind) ? p.kind : "ecran",
         description: p.description ?? "",
         roles: p.roles ?? [],
         links: p.links ?? [],
@@ -288,7 +324,8 @@ export function blockStats(b: FBlock, issues: Record<string, LinkedIssue>) {
   const numbers = [...new Set(b.features.flatMap((x) => x.issues))];
   return {
     roles: rolesOfBlock(b).length,
-    pages: b.pages.length,
+    pages: b.pages.filter(isScreen).length,
+    hidden: b.pages.filter((p) => !isScreen(p)).length,
     features: b.features.length,
     must: b.features.filter((x) => x.priority === "must").length,
     maquettes: b.pages.filter((p) => p.maquette).length,
@@ -399,8 +436,39 @@ export function newRole(f: Fonctionnel, name: string): FRole {
   };
 }
 
-export function newPage(f: Fonctionnel, name: string, roles: string[] = []): FPage {
-  return { id: archiId(name, takenItemIds(f), "page"), name, description: "", roles, links: [] };
+export function newPage(
+  f: Fonctionnel,
+  name: string,
+  roles: string[] = [],
+  kind: PageKind = "ecran",
+): FPage {
+  return {
+    id: archiId(name, takenItemIds(f), kind === "ecran" ? "page" : kind),
+    name,
+    kind,
+    description: "",
+    roles: kind === "ecran" ? roles : [],
+    links: [],
+  };
+}
+
+/**
+ * Change le type d'une sous-catégorie. Hors écran, elle perd ce qui n'a de sens que pour une
+ * interface : rôles d'accès, navigation (dans les deux sens) et maquette.
+ */
+export function setPageKind(f: Fonctionnel, id: string, kind: PageKind): Fonctionnel {
+  const screen = kind === "ecran";
+  return {
+    ...f,
+    blocks: f.blocks.map((b) => ({
+      ...b,
+      pages: b.pages.map((p) => {
+        if (p.id === id)
+          return screen ? { ...p, kind } : { ...p, kind, roles: [], links: [], maquette: null };
+        return screen ? p : { ...p, links: p.links.filter((l) => l !== id) };
+      }),
+    })),
+  };
 }
 
 /** Nouvelle fonctionnalité : le rôle « en tant que » reçoit l'écriture dans la matrice. */
@@ -611,23 +679,37 @@ export interface OverviewRow {
   progress: FeatureProgress;
 }
 
+/** Sous-catégorie de la vue d'ensemble : une page (écran, back-end, données) ou `null` (aucune). */
+export interface OverviewSection {
+  page: FPage | null;
+  rows: (OverviewRow & { /** Autres sous-catégories de la fonctionnalité. */ also: string[] })[];
+}
+
+export interface OverviewGroup {
+  block: FBlock;
+  /** Fonctionnalités retenues (une fois chacune). */
+  count: number;
+  sections: OverviewSection[];
+}
+
 /**
- * Lignes de la vue d'ensemble, groupées par bloc (ordre du document) puis par priorité : un rôle
- * retient les fonctionnalités dont il est l'acteur ou sur lesquelles il a un droit ; la recherche
- * porte sur le titre, la story, les pages et le bloc.
+ * Vue d'ensemble groupée par bloc (ordre du document), puis par sous-catégorie : écrans, back-end,
+ * données (ordre du bloc dans chaque type), puis « sans sous-catégorie » ; dans chacune, par
+ * priorité. Une fonctionnalité rattachée à plusieurs sous-catégories du bloc apparaît sous
+ * chacune. Un rôle retient les fonctionnalités dont il est l'acteur ou sur lesquelles il a un
+ * droit ; la recherche porte sur le titre, la story, les sous-catégories et le bloc.
  */
 export function overview(
   f: Fonctionnel,
   issues: Record<string, LinkedIssue>,
   filters: OverviewFilters,
-): { block: FBlock; rows: OverviewRow[] }[] {
+): OverviewGroup[] {
   const words = filters.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const rank = (p: Priority) => PRIORITIES.indexOf(p);
   return f.blocks
     .filter((b) => !filters.block || b.id === filters.block)
-    .map((block) => ({
-      block,
-      rows: block.features
+    .map((block) => {
+      const rows = block.features
         .filter((x) => !filters.priority || x.priority === filters.priority)
         .filter((x) => !filters.role || featureRoles(x).some((r) => r.id === filters.role))
         .map((feature) => ({
@@ -643,9 +725,27 @@ export function overview(
             .toLowerCase();
           return words.every((w) => text.includes(w));
         })
-        .sort((a, b) => rank(a.feature.priority) - rank(b.feature.priority)),
-    }))
-    .filter((g) => g.rows.length > 0);
+        .sort((a, b) => rank(a.feature.priority) - rank(b.feature.priority));
+      const pages = PAGE_KINDS.flatMap((k) => block.pages.filter((p) => p.kind === k));
+      const own = new Set(pages.map((p) => p.id));
+      const sections: OverviewSection[] = pages.map((page) => ({
+        page,
+        rows: rows
+          .filter((r) => r.feature.pages.includes(page.id))
+          .map((r) => ({
+            ...r,
+            also: r.feature.pages.filter((p) => p !== page.id).map((p) => pageName(f, p)),
+          })),
+      }));
+      sections.push({
+        page: null,
+        rows: rows
+          .filter((r) => !r.feature.pages.some((p) => own.has(p)))
+          .map((r) => ({ ...r, also: r.pages })),
+      });
+      return { block, count: rows.length, sections: sections.filter((s) => s.rows.length > 0) };
+    })
+    .filter((g) => g.count > 0);
 }
 
 /** Chiffres de l'en-tête de la vue d'ensemble. */
@@ -654,7 +754,9 @@ export function overviewStats(f: Fonctionnel, issues: Record<string, LinkedIssue
   return {
     features: features.length,
     blocks: f.blocks.length,
-    pages: allPages(f).length,
+    pages: allPages(f).filter(isScreen).length,
+    /** Sous-catégories sans interface (back-end, données). */
+    hidden: allPages(f).filter((p) => !isScreen(p)).length,
     must: features.filter((x) => x.priority === "must").length,
     linked: features.filter((x) => x.issues.length > 0).length,
     done: features.filter((x) => featureProgress(x, issues) === "terminee").length,

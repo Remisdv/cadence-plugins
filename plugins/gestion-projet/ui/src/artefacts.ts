@@ -82,6 +82,23 @@ export type ArtefactFileInput =
 export const pageLabel = (path: string) =>
   (path.split("/").pop() ?? path).replace(/(\.dc)?\.html?$/i, "");
 
+/**
+ * Ouvre une maquette sur un écran : `window.CADENCE_SCREEN` est posé avant ses scripts (une
+ * maquette de bloc affiche d'emblée l'écran demandé, voir la skill generer-maquette).
+ */
+export function withScreen(html: string, screen: string | null | undefined): string {
+  if (!screen) return html;
+  const script = `<script>window.CADENCE_SCREEN=${JSON.stringify(screen).replace(/</g, "\\u003c")};</script>`;
+  // Dans <head>, sinon juste après <html> ou le doctype (avant, la page passerait en mode quirks).
+  const at =
+    /<head(?:\s[^>]*)?>/i.exec(html) ??
+    /<html(?:\s[^>]*)?>/i.exec(html) ??
+    /^\s*<!doctype[^>]*>/i.exec(html);
+  if (!at) return script + html;
+  const end = at.index + at[0].length;
+  return html.slice(0, end) + script + html.slice(end);
+}
+
 /** Mode d'affichage par défaut : un design sur un plan de travail, le reste comme une page. */
 export const defaultMode = (kind: ArtefactKind): "page" | "plan" =>
   kind === "design" ? "plan" : "page";

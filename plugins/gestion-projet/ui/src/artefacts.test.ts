@@ -9,6 +9,7 @@ import {
   isClaudeUrl,
   nameFromFile,
   pageLabel,
+  withScreen,
   type Artefact,
 } from "./artefacts";
 import type { ArchiService } from "./domain";
@@ -103,5 +104,27 @@ describe("artefacts", () => {
       url: "https://claude.ai/x",
       name: "Guide",
     });
+  });
+});
+
+describe("maquette ouverte sur un écran", () => {
+  it("pose l'écran demandé avant les scripts de la page", () => {
+    expect(withScreen("<html><head><title>A</title></head></html>", "ec-panier")).toBe(
+      '<html><head><script>window.CADENCE_SCREEN="ec-panier";</script><title>A</title></head></html>',
+    );
+    expect(withScreen("<div>x</div>", "a</script>")).toBe(
+      '<script>window.CADENCE_SCREEN="a\\u003c/script>";</script><div>x</div>',
+    );
+    expect(withScreen("<p>x</p>", null)).toBe("<p>x</p>");
+    expect(withScreen("<!doctype html><html lang=fr><body>x</body></html>", "a")).toBe(
+      '<!doctype html><html lang=fr><script>window.CADENCE_SCREEN="a";</script><body>x</body></html>',
+    );
+    expect(withScreen("<!DOCTYPE html><body>x</body>", "a")).toBe(
+      '<!DOCTYPE html><script>window.CADENCE_SCREEN="a";</script><body>x</body>',
+    );
+    // Un <header> n'est pas l'en-tête du document.
+    expect(withScreen("<body><header>T</header></body>", "a")).toBe(
+      '<script>window.CADENCE_SCREEN="a";</script><body><header>T</header></body>',
+    );
   });
 });

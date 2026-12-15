@@ -22,6 +22,7 @@ import {
   overviewStats,
   pageLayout,
   prepare,
+  setPageKind,
   redactionContext,
   removeBlock,
   removePage,
@@ -39,17 +40,27 @@ function sample(): Fonctionnel {
   const client = doc.blocks[0]!;
   const bo = doc.blocks[1]!;
   client.pages = [
-    { id: "accueil", name: "Accueil", description: "", roles: ["client"], links: ["commandes"] },
+    {
+      id: "accueil",
+      name: "Accueil",
+      kind: "ecran",
+      description: "",
+      roles: ["client"],
+      links: ["commandes"],
+    },
     {
       id: "commandes",
       name: "Mes commandes",
+      kind: "ecran",
       description: "",
       roles: ["client"],
       links: ["suivi-bo"],
       maquette: "maquette-commandes",
     },
   ];
-  bo.pages = [{ id: "suivi-bo", name: "Suivi", description: "", roles: ["admin"], links: [] }];
+  bo.pages = [
+    { id: "suivi-bo", name: "Suivi", kind: "ecran", description: "", roles: ["admin"], links: [] },
+  ];
   client.features = [
     {
       ...newFeature(doc, "Suivre une commande", "client"),
@@ -150,9 +161,9 @@ describe("architecture fonctionnelle : modèle", () => {
     });
     // Boucle sans entrée : la première page non atteinte sert d'entrée.
     const loop = [
-      { id: "a", name: "A", description: "", roles: [], links: ["b"] },
-      { id: "b", name: "B", description: "", roles: [], links: ["a"] },
-      { id: "c", name: "C", description: "", roles: [], links: [] },
+      { id: "a", name: "A", kind: "ecran" as const, description: "", roles: [], links: ["b"] },
+      { id: "b", name: "B", kind: "ecran" as const, description: "", roles: [], links: ["a"] },
+      { id: "c", name: "C", kind: "ecran" as const, description: "", roles: [], links: [] },
     ];
     expect(pageLayout(loop, { x: 100, y: 10 })).toEqual({
       a: { x: 0, y: 0 },
@@ -182,6 +193,7 @@ describe("architecture fonctionnelle : modèle", () => {
     expect(blockStats(doc.blocks[0]!, issues)).toEqual({
       roles: 1,
       pages: 2,
+      hidden: 0,
       features: 1,
       must: 1,
       maquettes: 1,
@@ -230,7 +242,9 @@ describe("architecture fonctionnelle : vue d'ensemble", () => {
       { ...newFeature(doc, "Préparer", "admin"), priority: "could", pages: ["suivi-bo"] },
     ];
     const ids = (f: Parameters<typeof overview>[2]) =>
-      overview(doc, {}, f).flatMap((g) => g.rows.map((r) => r.feature.title));
+      overview(doc, {}, f).flatMap((g) =>
+        g.sections.flatMap((s) => s.rows.map((r) => r.feature.title)),
+      );
     expect(ids(NO_OVERVIEW_FILTERS)).toEqual(["Suivre une commande", "Préparer"]);
     expect(ids({ ...NO_OVERVIEW_FILTERS, role: "admin" })).toEqual(["Préparer"]);
     expect(ids({ ...NO_OVERVIEW_FILTERS, priority: "must" })).toEqual(["Suivre une commande"]);
@@ -238,8 +252,56 @@ describe("architecture fonctionnelle : vue d'ensemble", () => {
     expect(ids({ ...NO_OVERVIEW_FILTERS, query: "mes commandes" })).toEqual([
       "Suivre une commande",
     ]);
-    expect(overview(doc, {}, NO_OVERVIEW_FILTERS)[0]!.rows[0]!.pages).toEqual(["Mes commandes"]);
+    expect(overview(doc, {}, NO_OVERVIEW_FILTERS)[0]!.sections[0]!.rows[0]!.pages).toEqual([
+      "Mes commandes",
+    ]);
     expect(overviewStats(doc, {})).toMatchObject({ features: 2, must: 1, linked: 1, done: 0 });
+  });
+});
+
+describe("architecture fonctionnelle : sous-catégories", () => {
+  it("lit un type absent comme un écran et crée des sous-catégories sans interface", () => {
+    const doc = prepare({
+      blocks: [{ id: "b", name: "B", pages: [{ id: "p", name: "P" }] }] as never,
+    })!;
+    expect(doc.blocks[0]!.pages[0]!.kind).toBe("ecran");
+    const job = newPage(doc, "Import EDI", ["client"], "backend");
+    expect(job).toMatchObject({ kind: "backend", roles: [], links: [] });
+    expect(job.id).toBe("import-edi");
+  });
+
+  it("retire rôles, navigation et maquette d'une sous-catégorie qui n'est plus un écran", () => {
+    const doc = sample();
+    // accueil → commandes (maquette) ; commandes → suivi-bo.
+    const next = setPageKind(doc, "commandes", "donnees");
+    const commandes = next.blocks[0]!.pages[1]!;
+    expect(commandes).toMatchObject({ kind: "donnees", roles: [], links: [], maquette: null });
+    expect(next.blocks[0]!.pages[0]!.links).toEqual([]);
+    expect(setPageKind(next, "commandes", "ecran").blocks[0]!.pages[1]!.kind).toBe("ecran");
+  });
+
+  it("range la vue d'ensemble par sous-catégorie, écrans d'abord, une fonctionnalité sous chacune", () => {
+    const doc = sample();
+    const client = doc.blocks[0]!;
+    client.pages.push({ ...newPage(doc, "Calcul des délais", [], "backend") });
+    const delais = client.pages[2]!.id;
+    client.features = [
+      { ...newFeature(doc, "Suivre", "client"), priority: "must", pages: ["commandes", delais] },
+      { ...newFeature(doc, "Recalculer", null), pages: [delais] },
+      { ...newFeature(doc, "Orpheline", null), pages: ["suivi-bo"] },
+    ];
+    const [group] = overview(doc, {}, NO_OVERVIEW_FILTERS);
+    expect(group!.count).toBe(3);
+    expect(
+      group!.sections.map((s) => [s.page?.name ?? null, s.rows.map((r) => r.feature.title)]),
+    ).toEqual([
+      ["Mes commandes", ["Suivre"]],
+      ["Calcul des délais", ["Suivre", "Recalculer"]],
+      [null, ["Orpheline"]],
+    ]);
+    expect(group!.sections[0]!.rows[0]!.also).toEqual(["Calcul des délais"]);
+    expect(group!.sections[2]!.rows[0]!.also).toEqual(["Suivi"]);
+    expect(overviewStats(doc, {})).toMatchObject({ pages: 3, hidden: 1 });
   });
 });
 

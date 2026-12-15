@@ -2,7 +2,8 @@
  * Vue d'ensemble de l'architecture fonctionnelle : on voit d'un coup toutes les fonctionnalités,
  * leur bloc, leurs pages, leurs rôles, leur avancement et leurs questions ouvertes. À gauche, la
  * carte des blocs en petit (cliquer un bloc filtre la liste) et les flux ; à droite, la liste
- * complète groupée par bloc ; un clic sur une fonctionnalité ouvre son détail. On modifie dans le
+ * complète groupée par bloc puis par sous-catégorie (écrans, back-end, données) ; un clic sur
+ * une fonctionnalité ouvre son détail. On modifie dans le
  * bloc (« Modifier dans le bloc ») ou sur la carte (onglet « Carte »).
  */
 import { useMemo, useState } from "react";
@@ -11,20 +12,22 @@ import { Badge, Button, Icon, Input, cn } from "@cadence/ui";
 import {
   ACCESS_META,
   NO_OVERVIEW_FILTERS,
+  PAGE_KIND_META,
   PRIORITIES,
   PRIORITY_META,
   PROGRESS_META,
   blockColor,
   featureProgress,
   featureRoles,
+  isScreen,
   overview,
   overviewStats,
-  pageName,
   roleName,
   storyText,
   tint,
   type FBlock,
   type FFeature,
+  type FPage,
   type Fonctionnel,
   type LinkedIssue,
   type OverviewFilters,
@@ -60,7 +63,10 @@ export function Ensemble({
   const stats = useMemo(() => overviewStats(doc, issues), [doc, issues]);
   const openQuestions = questions.filter(pending).length;
   const set = (patch: Partial<OverviewFilters>) => setFilters((f) => ({ ...f, ...patch }));
-  const found = groups.flatMap((g) => g.rows).find((r) => r.feature.id === selected) ?? null;
+  const found =
+    groups
+      .flatMap((g) => g.sections.flatMap((s) => s.rows))
+      .find((r) => r.feature.id === selected) ?? null;
 
   return (
     <div className="relative flex h-full min-h-0">
@@ -75,6 +81,12 @@ export function Ensemble({
             </span>
             <span>
               <b className="text-tx">{stats.pages}</b> pages
+              {stats.hidden > 0 && (
+                <>
+                  {" "}
+                  · <b className="text-tx">{stats.hidden}</b> sans écran
+                </>
+              )}
             </span>
             <span>
               <b className="text-tx">{stats.must}</b> indispensables
@@ -179,7 +191,7 @@ export function Ensemble({
                     : "Aucune fonctionnalité ne correspond."}
                 </p>
               )}
-              {groups.map(({ block: b, rows }) => (
+              {groups.map(({ block: b, sections }) => (
                 <section key={b.id} className="flex flex-col gap-1.5">
                   <h2 className="flex items-center gap-2 text-body font-semibold text-tx">
                     <span
@@ -198,60 +210,76 @@ export function Ensemble({
                       Ouvrir le bloc
                     </button>
                   </h2>
-                  <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-panel">
-                    {rows.map((r) => {
-                      const qs = questionsOf(questions, b, r.feature);
-                      const on = selected === r.feature.id;
-                      return (
-                        <li key={r.feature.id}>
-                          <button
-                            type="button"
-                            onClick={() => setSelected(on ? null : r.feature.id)}
-                            aria-pressed={on}
-                            className={cn(
-                              "flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-p2",
-                              on && "bg-p3 shadow-[inset_3px_0_0_var(--color-clay)]",
-                            )}
-                          >
-                            <span className="w-[86px] shrink-0">
-                              <Badge tone={PRIORITY_META[r.feature.priority].tone}>
-                                {PRIORITY_META[r.feature.priority].label}
-                              </Badge>
-                            </span>
-                            <span
-                              className={cn(
-                                "min-w-0 grow basis-[200px] text-body-sm text-tx",
-                                r.feature.priority === "wont" && "text-tx3",
-                              )}
-                            >
-                              {r.feature.title}
-                            </span>
-                            <span className="w-[150px] shrink-0 truncate text-caption text-tx3">
-                              {r.pages.length ? r.pages.join(" · ") : "Sans écran"}
-                            </span>
-                            <span className="flex w-[170px] shrink-0 flex-wrap gap-1">
-                              {featureRoles(r.feature).map((x) => (
-                                <RolePill key={x.id} doc={doc} {...x} />
-                              ))}
-                            </span>
-                            <span className="flex w-[92px] shrink-0 items-center gap-1.5 text-caption text-tx2">
-                              <span
-                                className="size-2 shrink-0 rounded-full"
-                                style={{ background: PROGRESS_META[r.progress].dot }}
-                              />
-                              {PROGRESS_META[r.progress].label}
-                            </span>
-                            <span
-                              className="w-[30px] shrink-0 text-right text-caption text-amber"
-                              title={qs.length ? `${qs.length} question(s) en attente` : undefined}
-                            >
-                              {qs.length > 0 && `? ${qs.length}`}
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <div className="overflow-hidden rounded-card border border-line bg-panel">
+                    {sections.map(({ page, rows }) => (
+                      <div key={page?.id ?? "-"} className="border-line not-first:border-t">
+                        <SectionHeader page={page} count={rows.length} />
+                        <ul className="divide-y divide-line">
+                          {rows.map((r) => {
+                            const qs = questionsOf(questions, b, r.feature);
+                            const on = selected === r.feature.id;
+                            return (
+                              <li key={r.feature.id}>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelected(on ? null : r.feature.id)}
+                                  aria-pressed={on}
+                                  className={cn(
+                                    "flex w-full items-center gap-3 py-2 pr-3 pl-6 text-left hover:bg-p2",
+                                    on && "bg-p3 shadow-[inset_3px_0_0_var(--color-clay)]",
+                                  )}
+                                >
+                                  <span className="w-[86px] shrink-0">
+                                    <Badge tone={PRIORITY_META[r.feature.priority].tone}>
+                                      {PRIORITY_META[r.feature.priority].label}
+                                    </Badge>
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      "min-w-0 grow basis-[200px] text-body-sm text-tx",
+                                      r.feature.priority === "wont" && "text-tx3",
+                                    )}
+                                  >
+                                    {r.feature.title}
+                                  </span>
+                                  <span
+                                    className="w-[150px] shrink-0 truncate text-caption text-tx3"
+                                    title={
+                                      r.also.length
+                                        ? `Aussi dans : ${r.also.join(", ")}`
+                                        : undefined
+                                    }
+                                  >
+                                    {r.also.length > 0 && `aussi : ${r.also.join(" · ")}`}
+                                  </span>
+                                  <span className="flex w-[170px] shrink-0 flex-wrap gap-1">
+                                    {featureRoles(r.feature).map((x) => (
+                                      <RolePill key={x.id} doc={doc} {...x} />
+                                    ))}
+                                  </span>
+                                  <span className="flex w-[92px] shrink-0 items-center gap-1.5 text-caption text-tx2">
+                                    <span
+                                      className="size-2 shrink-0 rounded-full"
+                                      style={{ background: PROGRESS_META[r.progress].dot }}
+                                    />
+                                    {PROGRESS_META[r.progress].label}
+                                  </span>
+                                  <span
+                                    className="w-[30px] shrink-0 text-right text-caption text-amber"
+                                    title={
+                                      qs.length ? `${qs.length} question(s) en attente` : undefined
+                                    }
+                                  >
+                                    {qs.length > 0 && `? ${qs.length}`}
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
                 </section>
               ))}
             </div>
@@ -270,6 +298,24 @@ export function Ensemble({
           onEdit={() => onEdit(found.block.id, found.feature.id)}
         />
       )}
+    </div>
+  );
+}
+
+/** En-tête d'une sous-catégorie du bloc : écran, back-end, données, ou aucune. */
+function SectionHeader({ page, count }: { page: FPage | null; count: number }) {
+  const meta = page ? PAGE_KIND_META[page.kind] : null;
+  return (
+    <div className="flex items-center gap-2 border-b border-line bg-p2 px-3 py-1.5">
+      <Icon name={meta?.icon ?? "folder"} size={12} className="shrink-0 text-tx3" />
+      <span
+        className={cn("truncate text-caption font-semibold", page ? "text-tx" : "text-tx3")}
+        title={page?.description || undefined}
+      >
+        {page?.name ?? "Sans sous-catégorie"}
+      </span>
+      {page && !isScreen(page) && <Badge tone="muted">{meta!.label}</Badge>}
+      <span className="text-caption text-tx3">{count}</span>
     </div>
   );
 }
@@ -346,6 +392,8 @@ function BlockTile({
   onOpen: () => void;
 }) {
   const color = blockColor(doc, b);
+  const screens = b.pages.filter(isScreen).length;
+  const hidden = b.pages.length - screens;
   const done = b.features.filter((x) => featureProgress(x, issues) === "terminee").length;
   const pct = b.features.length ? Math.round((done / b.features.length) * 100) : 0;
   return (
@@ -368,7 +416,13 @@ function BlockTile({
           <span className="line-clamp-2">{b.name}</span>
         </span>
         <span className="text-tiny text-tx3">
-          {b.features.length} fonct. · {b.pages.length} page(s)
+          {[
+            `${b.features.length} fonct.`,
+            screens > 0 && `${screens} écran(s)`,
+            hidden > 0 && `${hidden} sans écran`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
         <span
           className="h-1 overflow-hidden rounded-full bg-p3"
@@ -463,9 +517,21 @@ function Detail({
         </DetailSection>
         <DetailSection title="Où">
           {x.pages.length ? (
-            <span className="text-tx">{x.pages.map((p) => pageName(doc, p)).join(" · ")}</span>
+            <div className="flex flex-col gap-1">
+              {x.pages.map((id) => {
+                const p = doc.blocks.flatMap((blk) => blk.pages).find((y) => y.id === id);
+                const meta = PAGE_KIND_META[p?.kind ?? "ecran"];
+                return (
+                  <span key={id} className="flex items-center gap-1.5 text-tx">
+                    <Icon name={meta.icon} size={12} className="shrink-0 text-tx3" />
+                    {p?.name ?? id}
+                    <span className="text-caption text-tx3">{meta.label}</span>
+                  </span>
+                );
+              })}
+            </div>
           ) : (
-            <span className="text-tx3">Sans écran (traitement automatique ou règle métier).</span>
+            <span className="text-tx3">Sans sous-catégorie.</span>
           )}
         </DetailSection>
         {x.criteria.length > 0 && (
