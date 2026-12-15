@@ -1,0 +1,23 @@
+<!doctype html>
+<!--
+  Visionneuse d'artefact. Cadence sert les pages « *.sandbox.html » avec leur propre CSP : origine
+  opaque imposée, scripts, styles, polices et images publics permis (CDN : Tailwind, icônes,
+  Google Fonts…), aucune connexion. La page reçoit le HTML de l'artefact du plugin (postMessage)
+  et le met à sa place.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <script>
+      addEventListener("message", function show(e) {
+        if (e.source !== parent || !e.data || e.data.type !== "cadence:artefact") return;
+        removeEventListener("message", show);
+        document.open();
+        document.write(String(e.data.html));
+        document.close();
+      });
+      parent.postMessage({ type: "cadence:viewer-ready" }, "*");
+    </script>
+  </head>
+  <body></body>
+</html>

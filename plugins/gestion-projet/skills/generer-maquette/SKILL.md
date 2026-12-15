@@ -29,9 +29,34 @@ ou `donnees` n'ont pas d'interface, donc pas de maquette). Sans `repo`, demande 
 
 ## La maquette d'un bloc
 
-**Un seul artefact par bloc**, un **seul fichier HTML autonome** (`index.html`) : CSS et
-JavaScript dans la page, **aucune ressource externe** (ni police, ni CDN, ni image distante : la
-visionneuse est isolée, sans réseau). Icônes en SVG inline ou caractères simples.
+**Un seul artefact par bloc**, un **seul fichier HTML** (`index.html`). La visionneuse de Cadence
+est isolée mais charge, comme un artefact claude.ai, les **scripts, styles, polices et images
+publics en `https:`** : Tailwind (`https://cdn.tailwindcss.com`), icônes Lucide
+(`https://unpkg.com/lucide@latest`, puis `lucide.createIcons()`), Google Fonts (Inter, par exemple),
+bibliothèques de graphiques (Chart.js…). Elle **ne permet aucune connexion** (`fetch`, XHR,
+WebSocket) : toutes les données d'exemple sont dans la page.
+
+### Niveau de finition attendu
+
+La maquette doit avoir le rendu d'un **vrai produit**, au niveau d'un design fait dans claude.ai,
+pas d'un fil de fer :
+
+- **Un système visuel** posé une fois dans l'habillage et repris partout : palette (une couleur
+  d'accent, neutres, couleurs d'état succès / alerte / erreur), échelle typographique, espacements
+  réguliers (multiples de 4 px), rayons, ombres légères. Si le projet a déjà un thème (tokens,
+  Tailwind, bibliothèque UI : `architecture_get`, ou maquettes du projet), le reprendre.
+- **Des icônes partout où un vrai produit en a** : menu, boutons d'action, en-têtes de cartes,
+  états, champs (Lucide ; SVG inline si une icône manque).
+- **Des composants soignés** : cartes de KPI avec tendance, tableaux denses et alignés (nombres à
+  droite, en chiffres tabulaires), badges de statut colorés, avatars, barres de progression,
+  graphiques (Chart.js ou SVG) quand l'écran montre des chiffres dans le temps.
+- **Des états d'interaction** : survol, focus visible, élément actif dans le menu, boutons
+  désactivés, onglets, modales et toasts animés discrètement (transitions de 150 à 200 ms).
+- **Des données crédibles** : vrais noms, montants, dates et volumes cohérents avec le métier, en
+  français, formatés à la française (`12 480,50 €`, `15/12/2026`), les mêmes d'un écran à
+  l'autre.
+- **Une hiérarchie claire** : titre de page, sous-titre ou fil d'Ariane, action principale
+  visible ; l'œil sait où aller.
 
 - **Une app, pas une galerie** : l'habillage du bloc (en-tête, menu, barre d'onglets… ce que la
   vraie app aurait) est commun à tous les écrans. On passe d'un écran à l'autre **par les boutons et
@@ -57,8 +82,8 @@ visionneuse est isolée, sans réseau). Icônes en SVG inline ou caractères sim
   (matrice des droits : `lecture` = consulter, `ecriture` = agir ; écrans hors de ses `roles` :
   lien masqué).
 - États utiles : liste vide, chargement ou erreur, si l'écran en a.
-- Style sobre et cohérent avec les maquettes existantes du projet (mêmes couleurs, même
-  typographie système) ; contraste lisible.
+- Cohérent avec les maquettes existantes du projet (mêmes couleurs, même typographie) ;
+  contraste lisible (texte courant au moins 4,5:1).
 
 ## Démarche
 
