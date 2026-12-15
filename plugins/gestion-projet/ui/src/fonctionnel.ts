@@ -706,6 +706,9 @@ export function overview(
 ): OverviewGroup[] {
   const words = filters.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const rank = (p: Priority) => PRIORITIES.indexOf(p);
+  // Sans filtre, tout le document : blocs et sous-catégories encore vides compris (on les remplit
+  // depuis la vue d'ensemble).
+  const all = !words.length && !filters.role && !filters.priority;
   return f.blocks
     .filter((b) => !filters.block || b.id === filters.block)
     .map((block) => {
@@ -743,9 +746,13 @@ export function overview(
           .filter((r) => !r.feature.pages.some((p) => own.has(p)))
           .map((r) => ({ ...r, also: r.pages })),
       });
-      return { block, count: rows.length, sections: sections.filter((s) => s.rows.length > 0) };
+      return {
+        block,
+        count: rows.length,
+        sections: sections.filter((s) => s.rows.length > 0 || (all && s.page)),
+      };
     })
-    .filter((g) => g.count > 0);
+    .filter((g) => all || g.count > 0);
 }
 
 /** Chiffres de l'en-tête de la vue d'ensemble. */

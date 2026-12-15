@@ -208,16 +208,21 @@ export function FonctionnelView() {
           />
           <span className="text-caption text-tx3">
             {mode === "ensemble"
-              ? "Toutes les fonctionnalités : cliquez-en une pour son détail, ouvrez un bloc pour modifier."
+              ? "Cliquez une fonctionnalité, une sous-catégorie ou un bloc pour le modifier ; les maquettes s'ouvrent et se dessinent d'ici."
               : "Ajoutez, placez et reliez les blocs ; la flèche d'un bloc l'ouvre."}
           </span>
         </div>
         <div className="min-h-0 grow">
           {mode === "ensemble" ? (
             <Ensemble
+              repo={repo}
               doc={draft}
               issues={loaded.issues}
               questions={questions}
+              services={loaded.services}
+              designs={designs}
+              saved={saved}
+              onChange={setDraft}
               onEdit={(block, feature) => enter(block, feature ?? null)}
             />
           ) : (

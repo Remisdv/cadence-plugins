@@ -237,70 +237,16 @@ export function Bloc({
           }
         />
       );
-  } else if (selected?.kind === "entity") {
-    const e = b.entities[selected.index];
-    if (e)
-      panel = (
-        <Panel title={e.name || "Entité"} icon="layers">
-          <Field label="Nom" htmlFor="entite-nom">
-            <Input
-              id="entite-nom"
-              size="md"
-              value={e.name}
-              onChange={(ev) =>
-                setBlock((blk) => ({
-                  ...blk,
-                  entities: blk.entities.map((x, i) =>
-                    i === selected.index ? { ...x, name: ev.target.value } : x,
-                  ),
-                }))
-              }
-            />
-          </Field>
-          <Field label="Champs principaux" htmlFor="entite-champs" hint="un par ligne">
-            <RulesArea
-              key={`${b.id}:${selected.index}`}
-              id="entite-champs"
-              rows={6}
-              value={e.fields}
-              placeholder={"numéro\ndate\nstatut\nmontant TTC"}
-              onChange={(fields) =>
-                setBlock((blk) => ({
-                  ...blk,
-                  entities: blk.entities.map((x, i) =>
-                    i === selected.index ? { ...x, fields } : x,
-                  ),
-                }))
-              }
-            />
-          </Field>
-          <Field label="Description" htmlFor="entite-desc">
-            <Textarea
-              id="entite-desc"
-              rows={3}
-              value={e.description}
-              onChange={(ev) =>
-                setBlock((blk) => ({
-                  ...blk,
-                  entities: blk.entities.map((x, i) =>
-                    i === selected.index ? { ...x, description: ev.target.value } : x,
-                  ),
-                }))
-              }
-            />
-          </Field>
-          <DeleteButton
-            label="Supprimer l'entité"
-            onConfirm={() => {
-              setBlock((blk) => ({
-                ...blk,
-                entities: blk.entities.filter((_, i) => i !== selected.index),
-              }));
-              setSelected(null);
-            }}
-          />
-        </Panel>
-      );
+  } else if (selected?.kind === "entity" && b.entities[selected.index]) {
+    panel = (
+      <EntityEditor
+        key={`${b.id}:${selected.index}`}
+        block={b}
+        index={selected.index}
+        onChange={(next) => onChange(updateBlock(doc, b.id, () => next))}
+        onRemoved={() => setSelected(null)}
+      />
+    );
   }
   if (!panel && tab === "droits")
     panel = (
@@ -526,7 +472,7 @@ function FeatureCard({
   );
 }
 
-function FeatureEditor({
+export function FeatureEditor({
   doc,
   block: b,
   feature: x,
@@ -1064,7 +1010,7 @@ function PageCard({
   );
 }
 
-function PageEditor({
+export function PageEditor({
   doc,
   block: b,
   page: p,
@@ -1577,5 +1523,59 @@ function DataTab({
         })}
       </section>
     </>
+  );
+}
+
+/** Entité de données d'un bloc : nom, champs principaux, description. */
+export function EntityEditor({
+  block: b,
+  index,
+  onChange,
+  onRemoved,
+}: {
+  block: FBlock;
+  index: number;
+  onChange: (next: FBlock) => void;
+  onRemoved: () => void;
+}) {
+  const e = b.entities[index];
+  if (!e) return null;
+  const set = (patch: Partial<typeof e>) =>
+    onChange({ ...b, entities: b.entities.map((x, i) => (i === index ? { ...x, ...patch } : x)) });
+  return (
+    <Panel title={e.name || "Entité"} icon="layers">
+      <Field label="Nom" htmlFor="entite-nom">
+        <Input
+          id="entite-nom"
+          size="md"
+          value={e.name}
+          onChange={(ev) => set({ name: ev.target.value })}
+        />
+      </Field>
+      <Field label="Champs principaux" htmlFor="entite-champs" hint="un par ligne">
+        <RulesArea
+          id="entite-champs"
+          rows={6}
+          value={e.fields}
+          placeholder={"numéro\ndate\nstatut\nmontant TTC"}
+          onChange={(fields) => set({ fields })}
+        />
+      </Field>
+      <Field label="Description" htmlFor="entite-desc">
+        <Textarea
+          id="entite-desc"
+          rows={3}
+          value={e.description}
+          onChange={(ev) => set({ description: ev.target.value })}
+        />
+      </Field>
+      <DeleteButton
+        label="Supprimer l'entité"
+        onConfirm={() => {
+          onChange({ ...b, entities: b.entities.filter((_, i) => i !== index) });
+          onRemoved();
+        }}
+      />
+    </Panel>
   );
 }

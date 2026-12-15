@@ -28,7 +28,8 @@ import {
   type PrState,
   type PullRequest,
 } from "./domain";
-import { AvatarStack } from "./AssigneePicker";
+import { AssigneeMenu, AvatarStack } from "./AssigneePicker";
+import type { Assignee } from "./assignees";
 import { issueRoute } from "./issues";
 import {
   ciLabel,
@@ -465,7 +466,17 @@ export function openIssue(issue: Pick<Issue, "repo" | "number">) {
 }
 
 /** Carte du kanban : n°, type, titre, puis assignés et estimation. */
-export function IssueCard({ issue, showRepo }: { issue: Issue; showRepo?: boolean }) {
+export function IssueCard({
+  issue,
+  showRepo,
+  actions,
+}: {
+  issue: Issue;
+  showRepo?: boolean;
+  /** Boutons posés en bas à droite de la carte (attribuer, retirer) : la dernière ligne leur
+   * laisse la place. */
+  actions?: boolean;
+}) {
   return (
     <button
       type="button"
@@ -481,8 +492,16 @@ export function IssueCard({ issue, showRepo }: { issue: Issue; showRepo?: boolea
         {issue.type && <Badge tone={issueTypeTone[issue.type]}>type/{issue.type}</Badge>}
       </div>
       <div className="mt-1.5 text-body-sm leading-[1.45] text-tx">{issue.title}</div>
-      {(issue.assignees.length > 0 || estimateLabel(issue) || issue.priority !== null) && (
-        <div className="mt-[9px] flex items-center gap-[7px] text-tiny text-tx3">
+      {(actions ||
+        issue.assignees.length > 0 ||
+        estimateLabel(issue) ||
+        issue.priority !== null) && (
+        <div
+          className={cn(
+            "mt-[9px] flex min-h-[22px] items-center gap-[7px] text-tiny text-tx3",
+            actions && "pr-12",
+          )}
+        >
           {issue.priority !== null && issue.priority !== undefined && (
             <span title={priorityInfo(issue.priority).title}>
               <Badge tone={priorityInfo(issue.priority).tone}>
@@ -500,6 +519,40 @@ export function IssueCard({ issue, showRepo }: { issue: Issue; showRepo?: boolea
         </div>
       )}
     </button>
+  );
+}
+
+/** Attribution depuis une carte du kanban : membres assignables du dépôt de l'issue. */
+export interface AssignControls {
+  people: (repo: string) => readonly Assignee[];
+  me: string | null;
+  loading?: boolean;
+  error?: string | null;
+  onChange: (issue: Issue, next: string[]) => void;
+  onInvite?: () => void;
+}
+
+/** Bouton « Attribuer » d'une carte : ouvre les membres du dépôt, chaque case s'enregistre. */
+function AssignButton({ issue, assign }: { issue: Issue; assign: AssignControls }) {
+  return (
+    <AssigneeMenu
+      people={assign.people(issue.repo)}
+      me={assign.me}
+      loading={assign.loading}
+      error={assign.error}
+      value={issue.assignees}
+      onChange={(next) => assign.onChange(issue, next)}
+      onInvite={assign.onInvite}
+      align="end"
+      title={
+        issue.assignees.length
+          ? `Assignés : ${issue.assignees.join(", ")} — modifier`
+          : "Attribuer à quelqu'un"
+      }
+      className="flex h-[22px] w-[22px] items-center justify-center rounded-control text-tx3 opacity-60 transition-opacity group-hover:opacity-100 hover:bg-p4 hover:text-tx focus-visible:opacity-100"
+    >
+      <Icon name="user" size={12} />
+    </AssigneeMenu>
   );
 }
 
@@ -584,11 +637,14 @@ export function ReviewCard({ issue, review }: { issue: Issue; review: ReviewCont
 export function KanbanColumn({
   column,
   review,
+  assign,
   onRemove,
   removeDisabled,
 }: {
   column: BoardColumn;
   review?: ReviewControls;
+  /** Bouton « Attribuer » sur chaque carte. */
+  assign?: AssignControls;
   /** « Retirer du sprint » sur chaque carte (colonne « À faire » du sprint en cours). */
   onRemove?: (issue: Issue) => void;
   removeDisabled?: boolean;
@@ -622,19 +678,24 @@ export function KanbanColumn({
         {column.issues.map((issue) =>
           review ? (
             <ReviewCard key={`${issue.repo}#${issue.number}`} issue={issue} review={review} />
-          ) : onRemove ? (
+          ) : onRemove || assign ? (
             <div key={`${issue.repo}#${issue.number}`} className="group relative">
-              <IssueCard issue={issue} />
-              <button
-                type="button"
-                onClick={() => onRemove(issue)}
-                disabled={removeDisabled}
-                aria-label={`Retirer #${issue.number} du sprint`}
-                title="Retirer du sprint (l'issue repart au carnet, sans version)"
-                className="absolute right-1.5 bottom-1.5 flex h-[22px] w-[22px] items-center justify-center rounded-control text-tx3 opacity-40 transition-opacity group-hover:opacity-100 hover:bg-p4 hover:text-tx focus-visible:opacity-100 disabled:opacity-50"
-              >
-                <Icon name="close" size={12} />
-              </button>
+              <IssueCard issue={issue} actions />
+              <div className="absolute right-1.5 bottom-1.5 flex items-center gap-0.5">
+                {onRemove && (
+                  <button
+                    type="button"
+                    onClick={() => onRemove(issue)}
+                    disabled={removeDisabled}
+                    aria-label={`Retirer #${issue.number} du sprint`}
+                    title="Retirer du sprint (l'issue repart au carnet, sans version)"
+                    className="flex h-[22px] w-[22px] items-center justify-center rounded-control text-tx3 opacity-40 transition-opacity group-hover:opacity-100 hover:bg-p4 hover:text-tx focus-visible:opacity-100 disabled:opacity-50"
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                )}
+                {assign && <AssignButton issue={issue} assign={assign} />}
+              </div>
             </div>
           ) : (
             <IssueCard key={`${issue.repo}#${issue.number}`} issue={issue} />

@@ -8,11 +8,32 @@ import {
   EdgeLabelRenderer,
   getBezierPath,
   getSmoothStepPath,
+  Position,
+  useInternalNode,
   type Edge,
+  type InternalNode,
   type EdgeProps,
 } from "@xyflow/react";
 import { cn } from "@cadence/ui";
+import { edgeAnchors, type Box, type Side } from "../../archi";
 import type { PlacedStep } from "../../archiSchemas";
+
+const POSITION: Record<Side, Position> = {
+  top: Position.Top,
+  right: Position.Right,
+  bottom: Position.Bottom,
+  left: Position.Left,
+};
+
+const boxOf = (n: InternalNode): Box | null =>
+  n.measured.width && n.measured.height
+    ? {
+        x: n.internals.positionAbsolute.x,
+        y: n.internals.positionAbsolute.y,
+        w: n.measured.width,
+        h: n.measured.height,
+      }
+    : null;
 
 export interface StepBadge {
   n: number;
@@ -65,25 +86,38 @@ function Badges({ steps, x, y }: { steps: StepBadge[]; x: number; y: number }) {
   );
 }
 
+/**
+ * Lien entre deux cartes : il s'accroche au bord de chaque carte tourné vers l'autre, d'après leur
+ * taille mesurée (`edgeAnchors`), plutôt qu'au milieu fixe d'un côté.
+ */
 export function LinkEdge({
   id,
+  source,
+  target,
   sourceX,
   sourceY,
-  targetX,
-  targetY,
+  targetX: tx0,
+  targetY: ty0,
   sourcePosition,
   targetPosition,
   selected,
   markerEnd,
   data,
 }: EdgeProps<Edge<LinkEdgeData>>) {
+  const a = useInternalNode(source);
+  const b = useInternalNode(target);
+  const boxA = a && boxOf(a);
+  const boxB = b && boxOf(b);
+  const at = boxA && boxB && source !== target ? edgeAnchors(boxA, boxB) : null;
+  const targetX = at ? at.to.x : tx0;
+  const targetY = at ? at.to.y : ty0;
   const [path, lx, ly] = getBezierPath({
-    sourceX,
-    sourceY,
-    sourcePosition,
+    sourceX: at ? at.from.x : sourceX,
+    sourceY: at ? at.from.y : sourceY,
+    sourcePosition: at ? POSITION[at.from.side] : sourcePosition,
     targetX,
     targetY,
-    targetPosition,
+    targetPosition: at ? POSITION[at.to.side] : targetPosition,
   });
   const d = data!;
   const color = selected ? "var(--color-clay)" : d.color;

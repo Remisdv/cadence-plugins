@@ -77,6 +77,7 @@ import {
   Burndown,
   EmptyCard,
   KanbanColumn,
+  type AssignControls,
   Loading,
   MeterList,
   NoRepos,
@@ -120,7 +121,7 @@ import { pullRequestFor } from "../issues";
 import { useConversations, type ConversationsState } from "../useConversations";
 import { isSyncFor, POLL_MS, refreshWhenDone, useLiveRefresh } from "../useLiveRefresh";
 import { useSelection } from "../useRepos";
-import { useAssignees } from "../useAssignees";
+import { useAssignees, useMe } from "../useAssignees";
 import { useTool } from "../useTool";
 
 const notifyError = (e: unknown) =>
@@ -1014,7 +1015,35 @@ function Sprint({
   // Cartes tout juste retirées : masquées tout de suite, jusqu'à la relecture du sprint (N08).
   const [removing, setRemoving] = useState<ReadonlySet<number>>(new Set());
   useEffect(() => setRemoving(new Set()), [summary]);
-  const issues = (summary.issues ?? []).filter((i) => !removing.has(i.number));
+  // Assignés changés depuis une carte : affichés tout de suite, jusqu'à la relecture du sprint.
+  const [assigned, setAssigned] = useState<Record<number, string[]>>({});
+  useEffect(() => setAssigned({}), [summary]);
+  const issues = (summary.issues ?? [])
+    .filter((i) => !removing.has(i.number))
+    .map((i) => (assigned[i.number] ? { ...i, assignees: assigned[i.number]! } : i));
+  const team = useAssignees([repo]);
+  const me = useMe() ?? null;
+  const assign: AssignControls = {
+    people: (r) => team.byRepo[r] ?? [],
+    me,
+    loading: team.loading,
+    error: team.error,
+    onInvite: () => void cadence.navigate("setup-depots"),
+    onChange: (issue, next) => {
+      setAssigned((a) => ({ ...a, [issue.number]: next }));
+      cadence
+        .call<{ assignees: string[] }>("update_issue", {
+          repo,
+          number: issue.number,
+          assignees: next,
+        })
+        .then((updated) => setAssigned((a) => ({ ...a, [issue.number]: updated.assignees })))
+        .catch((e: unknown) => {
+          setAssigned((a) => ({ ...a, [issue.number]: issue.assignees }));
+          notifyError(e);
+        });
+    },
+  };
   // Résultat de la dernière écriture, sous le titre du tableau (en plus du toast).
   const [notice, setNotice] = useState<{
     text: string;
@@ -1324,6 +1353,7 @@ function Sprint({
                   key={col.status}
                   column={col}
                   review={col.status === "review" ? reviewControls : undefined}
+                  assign={assign}
                   onRemove={
                     col.status === "todo" && v.state === "open"
                       ? (issue) => void move([], [issue.number])

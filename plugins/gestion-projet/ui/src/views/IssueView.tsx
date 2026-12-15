@@ -261,9 +261,22 @@ function IssueDetailPane({ repo, number }: { repo: string; number: number }) {
               {issue.assignees.length > 0 ? (
                 <AssigneeNames logins={issue.assignees} me={me} />
               ) : (
-                <Empty>personne — assigner</Empty>
+                <Empty>personne</Empty>
               )}
+              <span className="ml-auto flex shrink-0 items-center gap-1 pl-2 text-caption text-tx3">
+                <Icon name="user" size={12} />
+                Attribuer
+              </span>
             </AssigneeMenu>
+            {me && !issue.assignees.some((a) => a.toLowerCase() === me.toLowerCase()) && (
+              <button
+                type="button"
+                className="mt-0.5 self-start text-caption text-tx3 hover:text-clay"
+                onClick={() => void saveAssignees([...issue.assignees, me])}
+              >
+                M'attribuer
+              </button>
+            )}
           </Property>
         </dl>
 

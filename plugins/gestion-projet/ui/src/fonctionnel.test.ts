@@ -252,9 +252,9 @@ describe("architecture fonctionnelle : vue d'ensemble", () => {
     expect(ids({ ...NO_OVERVIEW_FILTERS, query: "mes commandes" })).toEqual([
       "Suivre une commande",
     ]);
-    expect(overview(doc, {}, NO_OVERVIEW_FILTERS)[0]!.sections[0]!.rows[0]!.pages).toEqual([
-      "Mes commandes",
-    ]);
+    expect(
+      overview(doc, {}, NO_OVERVIEW_FILTERS)[0]!.sections.flatMap((x) => x.rows)[0]!.pages,
+    ).toEqual(["Mes commandes"]);
     expect(overviewStats(doc, {})).toMatchObject({ features: 2, must: 1, linked: 1, done: 0 });
   });
 });
@@ -295,12 +295,20 @@ describe("architecture fonctionnelle : sous-catégories", () => {
     expect(
       group!.sections.map((s) => [s.page?.name ?? null, s.rows.map((r) => r.feature.title)]),
     ).toEqual([
+      // Sans filtre, les sous-catégories encore vides sont là aussi (on les remplit d'ici).
+      ["Accueil", []],
       ["Mes commandes", ["Suivre"]],
       ["Calcul des délais", ["Suivre", "Recalculer"]],
       [null, ["Orpheline"]],
     ]);
-    expect(group!.sections[0]!.rows[0]!.also).toEqual(["Calcul des délais"]);
-    expect(group!.sections[2]!.rows[0]!.also).toEqual(["Suivi"]);
+    expect(group!.sections[1]!.rows[0]!.also).toEqual(["Calcul des délais"]);
+    expect(group!.sections[3]!.rows[0]!.also).toEqual(["Suivi"]);
+    // Avec un filtre, seulement ce qui correspond.
+    const [must] = overview(doc, {}, { ...NO_OVERVIEW_FILTERS, priority: "must" });
+    expect(must!.sections.map((s) => s.page?.name ?? null)).toEqual([
+      "Mes commandes",
+      "Calcul des délais",
+    ]);
     expect(overviewStats(doc, {})).toMatchObject({ pages: 3, hidden: 1 });
   });
 });

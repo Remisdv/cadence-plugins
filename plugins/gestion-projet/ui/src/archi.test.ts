@@ -18,6 +18,7 @@ import {
   setRole,
   takenIds,
   templatesFor,
+  edgeAnchors,
 } from "./archi";
 
 const card = (id: string, kind: string, extra: Partial<ArchiService> = {}): ArchiService => ({
@@ -177,4 +178,30 @@ describe("arborescence cible", () => {
 
 it("découpe les lignes", () => {
   expect(lines(" a \n\n b")).toEqual(["a", "b"]);
+});
+
+describe("accroche des liens entre cartes", () => {
+  it("relie deux cartes face à face par un trait droit, sur la hauteur qu'elles partagent", () => {
+    // Carte haute à gauche (liste de routes), petite carte à droite en face de son bas.
+    const { from, to } = edgeAnchors(
+      { x: 0, y: 0, w: 200, h: 400 },
+      { x: 400, y: 300, w: 200, h: 80 },
+    );
+    expect(from).toEqual({ x: 200, y: 340, side: "right" });
+    expect(to).toEqual({ x: 400, y: 340, side: "left" });
+  });
+
+  it("part du bord tourné vers l'autre carte, au plus près d'elle", () => {
+    // Carte en dessous et un peu à gauche : par le bas, pas par le flanc.
+    const { from, to } = edgeAnchors(
+      { x: 300, y: 0, w: 200, h: 100 },
+      { x: 0, y: 400, w: 200, h: 100 },
+    );
+    expect(from).toEqual({ x: 318, y: 100, side: "bottom" });
+    expect(to).toEqual({ x: 182, y: 400, side: "top" });
+    // Une carte haute qui pointe vers une carte au-dessus d'elle, à droite : le flanc, en haut.
+    const tall = edgeAnchors({ x: 0, y: 0, w: 200, h: 600 }, { x: 500, y: -300, w: 200, h: 100 });
+    expect(tall.from).toEqual({ x: 200, y: 18, side: "right" });
+    expect(tall.to.side).toBe("left");
+  });
 });

@@ -96,16 +96,11 @@ const CardNode = memo(function CardNode({ data, selected }: NodeProps<Node<CardD
       )}
       style={{ width, minHeight: CARD_H, borderTop: `3px solid ${accent}` }}
     >
+      {/* Sur la carte entière (pas son en-tête) : le bas est le vrai bas de la carte. */}
+      {SIDES.map((h) => (
+        <Handle key={h.id} id={h.id} type="source" position={h.position} className={handleClass} />
+      ))}
       <div className="flex flex-col gap-1.5 px-2.5 pt-2.5 pb-2">
-        {SIDES.map((h) => (
-          <Handle
-            key={h.id}
-            id={h.id}
-            type="source"
-            position={h.position}
-            className={handleClass}
-          />
-        ))}
         <div className="flex items-center gap-2">
           <TechnoLogo
             id={s.techno}

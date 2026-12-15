@@ -331,3 +331,88 @@ export const lines = (text: string) =>
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
+
+/* ---------- Accroche des liens entre cartes ---------- */
+
+/** Rectangle d'une carte sur le canvas (taille mesurée). */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type Side = "top" | "right" | "bottom" | "left";
+
+/** Bout d'un lien : point sur le bord d'une carte, et ce bord. */
+export interface Anchor {
+  x: number;
+  y: number;
+  side: Side;
+}
+
+/** Marge entre un point d'accroche et le coin de la carte. */
+const ANCHOR_MARGIN = 18;
+
+const clamp = (v: number, lo: number, hi: number) =>
+  lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v));
+
+/**
+ * Où un lien quitte la carte `a` et entre dans la carte `b`, d'après leur taille réelle : par les
+ * flancs si les cartes sont plutôt côte à côte, par le haut et le bas si elles sont plutôt
+ * l'une au-dessus de l'autre. Le point glisse le long du bord vers l'autre carte : deux cartes
+ * qui se font face se relient par un trait droit, et les liens d'une même carte partent de
+ * points différents au lieu de s'empiler au milieu du bord.
+ */
+export function edgeAnchors(a: Box, b: Box): { from: Anchor; to: Anchor } {
+  const acx = a.x + a.w / 2;
+  const acy = a.y + a.h / 2;
+  const bcx = b.x + b.w / 2;
+  const bcy = b.y + b.h / 2;
+  // Écart entre les bords (négatif : les cartes se chevauchent sur cet axe).
+  const gapX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+  const gapY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+  const sideways =
+    gapX > 0 && gapY > 0
+      ? gapX >= gapY
+      : gapX > 0
+        ? true
+        : gapY > 0
+          ? false
+          : Math.abs(bcx - acx) >= Math.abs(bcy - acy);
+  const m = ANCHOR_MARGIN;
+  if (sideways) {
+    const right = bcx >= acx;
+    const lo = Math.max(a.y, b.y) + m;
+    const hi = Math.min(a.y + a.h, b.y + b.h) - m;
+    const shared = lo <= hi ? (lo + hi) / 2 : null;
+    return {
+      from: {
+        x: right ? a.x + a.w : a.x,
+        y: shared ?? clamp(bcy, a.y + m, a.y + a.h - m),
+        side: right ? "right" : "left",
+      },
+      to: {
+        x: right ? b.x : b.x + b.w,
+        y: shared ?? clamp(acy, b.y + m, b.y + b.h - m),
+        side: right ? "left" : "right",
+      },
+    };
+  }
+  const down = bcy >= acy;
+  const lo = Math.max(a.x, b.x) + m;
+  const hi = Math.min(a.x + a.w, b.x + b.w) - m;
+  const shared = lo <= hi ? (lo + hi) / 2 : null;
+  return {
+    from: {
+      x: shared ?? clamp(bcx, a.x + m, a.x + a.w - m),
+      y: down ? a.y + a.h : a.y,
+      side: down ? "bottom" : "top",
+    },
+    to: {
+      x: shared ?? clamp(acx, b.x + m, b.x + b.w - m),
+      y: down ? b.y : b.y + b.h,
+      side: down ? "top" : "bottom",
+    },
+  };
+}

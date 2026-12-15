@@ -1,17 +1,20 @@
 /**
- * Vue d'ensemble de l'architecture fonctionnelle : on voit d'un coup toutes les fonctionnalités,
- * leur bloc, leurs pages, leurs rôles, leur avancement et leurs questions ouvertes. À gauche, la
- * carte des blocs en petit (cliquer un bloc filtre la liste) et les flux ; à droite, la liste
- * complète groupée par bloc puis par sous-catégorie (écrans, back-end, données) ; un clic sur
- * une fonctionnalité ouvre son détail. On modifie dans le
- * bloc (« Modifier dans le bloc ») ou sur la carte (onglet « Carte »).
+ * Vue d'ensemble de l'architecture fonctionnelle : tout le document d'un coup, et tout s'y modifie.
+ * À gauche, la carte des blocs en petit (cliquer un bloc filtre la liste) et les flux ; au centre,
+ * la liste groupée par bloc puis par sous-catégorie (écrans, back-end, données), sous-catégories
+ * vides comprises ; à droite, l'éditeur de ce qu'on a cliqué : fonctionnalité (récit, priorité,
+ * droits, issues, questions en attente), sous-catégorie (type, rôles, navigation, maquette), bloc
+ * (nom, rôle, couleur, services, données, nouvelles sous-catégories) ou rôles du projet. Les
+ * maquettes s'ouvrent (sur l'écran voulu) et se dessinent depuis la liste. « Ouvrir le bloc »
+ * garde le parcours des écrans ; la carte des blocs (onglet « Carte ») place et relie les blocs.
  */
-import { useMemo, useState } from "react";
-import { cadence } from "@cadence/plugin-sdk";
+import { useMemo, useState, type ReactNode } from "react";
+import { cadence, isCadenceError } from "@cadence/plugin-sdk";
 import { Badge, Button, Icon, Input, cn } from "@cadence/ui";
 import {
   ACCESS_META,
   NO_OVERVIEW_FILTERS,
+  PAGE_KINDS,
   PAGE_KIND_META,
   PRIORITIES,
   PRIORITY_META,
@@ -20,19 +23,35 @@ import {
   featureProgress,
   featureRoles,
   isScreen,
+  issuesContext,
+  maquetteContext,
+  newBlock,
+  newFeature,
+  newPage,
   overview,
   overviewStats,
+  redactionContext,
+  removeFeature,
+  removePage,
   roleName,
-  storyText,
+  setPageKind,
   tint,
+  updateBlock,
   type FBlock,
   type FFeature,
   type FPage,
   type Fonctionnel,
   type LinkedIssue,
   type OverviewFilters,
+  type PageKind,
+  type TechService,
 } from "../../fonctionnel";
 import { pending, type Question } from "../../questions";
+import { EntityEditor, FeatureEditor, PageEditor, type DesignOption } from "./Bloc";
+import { AddInput, BlockEditor, Chip, Panel, RolesEditor, Sub } from "./Editors";
+
+const notifyError = (e: unknown) =>
+  cadence.notify(isCadenceError(e) ? e.message : String(e), "error");
 
 /** Questions en attente liées à une fonctionnalité (directement ou par son bloc ou ses pages). */
 function questionsOf(questions: readonly Question[], b: FBlock, x: FFeature): Question[] {
@@ -45,32 +64,72 @@ function questionsOf(questions: readonly Question[], b: FBlock, x: FFeature): Qu
   );
 }
 
+/** Ce qu'édite le panneau de droite. */
+type Selected =
+  | { kind: "feature" | "page" | "block"; id: string }
+  | { kind: "entity"; block: string; index: number }
+  | { kind: "roles" }
+  | null;
+
+type ItemKind = "feature" | "page" | "block";
+
 export function Ensemble({
+  repo,
   doc,
   issues,
   questions,
+  services,
+  designs,
+  saved,
+  onChange,
   onEdit,
 }: {
+  repo: string;
   doc: Fonctionnel;
   issues: Record<string, LinkedIssue>;
   questions: readonly Question[];
-  /** Ouvre le bloc, la fonctionnalité sélectionnée. */
+  services: TechService[];
+  designs: DesignOption[];
+  /** Le document affiché est celui du dépôt : l'IA peut partir de lui. */
+  saved: boolean;
+  onChange: (next: Fonctionnel) => void;
+  /** Ouvre le bloc (parcours des écrans), la fonctionnalité sélectionnée. */
   onEdit: (block: string, feature?: string) => void;
 }) {
   const [filters, setFilters] = useState<OverviewFilters>(NO_OVERVIEW_FILTERS);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Selected>(null);
   const groups = useMemo(() => overview(doc, issues, filters), [doc, issues, filters]);
   const stats = useMemo(() => overviewStats(doc, issues), [doc, issues]);
   const openQuestions = questions.filter(pending).length;
   const set = (patch: Partial<OverviewFilters>) => setFilters((f) => ({ ...f, ...patch }));
-  const found =
-    groups
-      .flatMap((g) => g.sections.flatMap((s) => s.rows))
-      .find((r) => r.feature.id === selected) ?? null;
+  const ai = (action: string, context: unknown) =>
+    void cadence.runAction(action, context).catch(notifyError);
+  const needSave = saved ? undefined : "Enregistrez d'abord vos modifications : l'IA lit le dépôt";
+  const isOn = (kind: ItemKind, id: string) =>
+    selected !== null && selected.kind === kind && "id" in selected && selected.id === id;
+  const toggleSel = (kind: ItemKind, id: string) =>
+    setSelected(isOn(kind, id) ? null : { kind, id });
+  const openMaquette = (artefact: string, screen?: string) =>
+    void cadence.navigate("designs", {
+      artefact,
+      ...(screen ? { screen } : {}),
+      from: "fonctionnel",
+    });
+  const addFeature = (b: FBlock, title: string) => {
+    const x = newFeature(doc, title, filters.role || null);
+    onChange(updateBlock(doc, b.id, (blk) => ({ ...blk, features: [...blk.features, x] })));
+    setSelected({ kind: "feature", id: x.id });
+  };
+  const addBlock = (name: string) => {
+    const bottom = Math.max(0, ...doc.blocks.map((b) => b.y));
+    const b = newBlock(doc, name, { x: 80 + (doc.blocks.length % 3) * 300, y: bottom + 180 });
+    onChange({ ...doc, blocks: [...doc.blocks, b] });
+    setSelected({ kind: "block", id: b.id });
+  };
 
   return (
-    <div className="relative flex h-full min-h-0">
-      <div className="min-h-0 grow overflow-y-auto p-5">
+    <div className="flex h-full min-h-0">
+      <div className="min-h-0 min-w-0 grow overflow-y-auto p-5">
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body-sm text-tx2">
             <span>
@@ -104,6 +163,15 @@ export function Ensemble({
                 {openQuestions} question(s) en attente
               </button>
             )}
+            <Button
+              size="xs"
+              variant={selected?.kind === "roles" ? "secondary" : "ghost"}
+              icon="user"
+              className="ml-auto"
+              onClick={() => setSelected(selected?.kind === "roles" ? null : { kind: "roles" })}
+            >
+              Rôles du projet · {doc.roles.length}
+            </Button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -144,7 +212,7 @@ export function Ensemble({
           </div>
 
           <div className="flex flex-wrap items-start gap-4">
-            <aside className="flex w-[340px] max-w-full shrink-0 grow-0 flex-col gap-3">
+            <aside className="flex w-[300px] max-w-full shrink-0 grow-0 flex-col gap-3">
               <span className="text-tiny font-semibold tracking-wide text-tx3 uppercase">
                 Blocs · cliquer pour filtrer
               </span>
@@ -162,6 +230,7 @@ export function Ensemble({
                   />
                 ))}
               </div>
+              <AddInput placeholder="Nouveau bloc…" label="Bloc" onAdd={addBlock} />
               {doc.flows.length > 0 && (
                 <div className="flex flex-col gap-1.5 rounded-card border border-line bg-panel px-3 py-2.5">
                   <span className="text-tiny font-semibold tracking-wide text-tx3 uppercase">
@@ -183,130 +252,499 @@ export function Ensemble({
               )}
             </aside>
 
-            <div className="flex min-w-[520px] grow basis-0 flex-col gap-4">
+            <div className="flex min-w-[480px] grow basis-0 flex-col gap-5">
               {groups.length === 0 && (
                 <p className="py-6 text-body-sm text-tx3">
-                  {stats.features === 0
-                    ? "Aucune fonctionnalité pour l'instant : ouvrez un bloc pour en ajouter."
+                  {doc.blocks.length === 0
+                    ? "Aucun bloc pour l'instant : ajoutez-en un à gauche."
                     : "Aucune fonctionnalité ne correspond."}
                 </p>
               )}
-              {groups.map(({ block: b, sections }) => (
-                <section key={b.id} className="flex flex-col gap-1.5">
-                  <h2 className="flex items-center gap-2 text-body font-semibold text-tx">
-                    <span
-                      className="size-2.5 shrink-0 rounded-[3px]"
-                      style={{ background: blockColor(doc, b) }}
-                    />
-                    {b.name}
-                    <span className="truncate text-caption font-normal text-tx3">
-                      {b.description}
-                    </span>
-                    <button
-                      type="button"
-                      className="ml-auto shrink-0 text-caption font-normal text-tx3 hover:text-clay"
-                      onClick={() => onEdit(b.id)}
-                    >
-                      Ouvrir le bloc
-                    </button>
-                  </h2>
-                  <div className="overflow-hidden rounded-card border border-line bg-panel">
-                    {sections.map(({ page, rows }) => (
-                      <div key={page?.id ?? "-"} className="border-line not-first:border-t">
-                        <SectionHeader page={page} count={rows.length} />
-                        <ul className="divide-y divide-line">
-                          {rows.map((r) => {
-                            const qs = questionsOf(questions, b, r.feature);
-                            const on = selected === r.feature.id;
-                            return (
-                              <li key={r.feature.id}>
-                                <button
-                                  type="button"
-                                  onClick={() => setSelected(on ? null : r.feature.id)}
-                                  aria-pressed={on}
-                                  className={cn(
-                                    "flex w-full items-center gap-3 py-2 pr-3 pl-6 text-left hover:bg-p2",
-                                    on && "bg-p3 shadow-[inset_3px_0_0_var(--color-clay)]",
-                                  )}
-                                >
-                                  <span className="w-[86px] shrink-0">
-                                    <Badge tone={PRIORITY_META[r.feature.priority].tone}>
-                                      {PRIORITY_META[r.feature.priority].label}
-                                    </Badge>
-                                  </span>
-                                  <span
-                                    className={cn(
-                                      "min-w-0 grow basis-[200px] text-body-sm text-tx",
-                                      r.feature.priority === "wont" && "text-tx3",
-                                    )}
-                                  >
-                                    {r.feature.title}
-                                  </span>
-                                  <span
-                                    className="w-[150px] shrink-0 truncate text-caption text-tx3"
-                                    title={
-                                      r.also.length
-                                        ? `Aussi dans : ${r.also.join(", ")}`
-                                        : undefined
-                                    }
-                                  >
-                                    {r.also.length > 0 && `aussi : ${r.also.join(" · ")}`}
-                                  </span>
-                                  <span className="flex w-[170px] shrink-0 flex-wrap gap-1">
-                                    {featureRoles(r.feature).map((x) => (
-                                      <RolePill key={x.id} doc={doc} {...x} />
-                                    ))}
-                                  </span>
-                                  <span className="flex w-[92px] shrink-0 items-center gap-1.5 text-caption text-tx2">
-                                    <span
-                                      className="size-2 shrink-0 rounded-full"
-                                      style={{ background: PROGRESS_META[r.progress].dot }}
-                                    />
-                                    {PROGRESS_META[r.progress].label}
-                                  </span>
-                                  <span
-                                    className="w-[30px] shrink-0 text-right text-caption text-amber"
-                                    title={
-                                      qs.length ? `${qs.length} question(s) en attente` : undefined
-                                    }
-                                  >
-                                    {qs.length > 0 && `? ${qs.length}`}
-                                  </span>
-                                </button>
-                              </li>
-                            );
-                          })}
-                        </ul>
+              {groups.map(({ block: b, sections }) => {
+                const drawn = b.pages.filter((p) => b.maquette && p.maquette === b.maquette);
+                return (
+                  <section key={b.id} className="flex flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleSel("block", b.id)}
+                        aria-pressed={isOn("block", b.id)}
+                        title="Modifier le bloc : nom, rôle, couleur, services, sous-catégories, données"
+                        className={cn(
+                          "flex min-w-0 items-center gap-2 rounded-control px-1 text-left text-body font-semibold hover:text-clay",
+                          isOn("block", b.id) ? "text-clay" : "text-tx",
+                        )}
+                      >
+                        <span
+                          className="size-2.5 shrink-0 rounded-[3px]"
+                          style={{ background: blockColor(doc, b) }}
+                        />
+                        {b.name}
+                        <Icon name="pen" size={11} className="shrink-0 text-tx3" />
+                      </button>
+                      <span className="min-w-0 grow basis-[200px] truncate text-caption text-tx3">
+                        {b.description}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        {b.maquette && (
+                          <Button
+                            size="xs"
+                            variant="secondary"
+                            icon="eye"
+                            title={`${drawn.length} écran(s) dessiné(s) dans la maquette du bloc`}
+                            onClick={() => openMaquette(b.maquette!)}
+                          >
+                            Maquette du bloc
+                          </Button>
+                        )}
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          icon="sparkle"
+                          disabled={!saved}
+                          title={needSave ?? "L'IA rédige ou complète les fonctionnalités du bloc"}
+                          onClick={() => ai("rediger-fonctionnel", redactionContext(repo, b.id))}
+                        >
+                          Rédiger
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          icon="issue"
+                          disabled={!saved || b.features.length === 0}
+                          title={needSave ?? "L'IA propose les issues du bloc"}
+                          onClick={() => ai("fonctionnel-vers-issues", issuesContext(repo, b.id))}
+                        >
+                          Issues
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          icon="arrowRight"
+                          title="Parcours des écrans du bloc"
+                          onClick={() => onEdit(b.id)}
+                        >
+                          Ouvrir le bloc
+                        </Button>
+                      </span>
+                    </div>
+                    <div className="overflow-hidden rounded-card border border-line bg-panel">
+                      {sections.map(({ page, rows }) => (
+                        <div key={page?.id ?? "-"} className="border-line not-first:border-t">
+                          <SectionHeader
+                            block={b}
+                            page={page}
+                            count={rows.length}
+                            on={!!page && isOn("page", page.id)}
+                            canDraw={saved}
+                            onSelect={page ? () => toggleSel("page", page.id) : undefined}
+                            onOpenMaquette={openMaquette}
+                            onDraw={() =>
+                              page && ai("generer-maquette", maquetteContext(repo, b.id, page.id))
+                            }
+                          />
+                          {rows.length === 0 ? (
+                            <p className="py-2 pr-3 pl-6 text-caption text-tx3">
+                              Aucune fonctionnalité ici.
+                            </p>
+                          ) : (
+                            <ul className="divide-y divide-line">
+                              {rows.map((r) => {
+                                const qs = questionsOf(questions, b, r.feature);
+                                const on = isOn("feature", r.feature.id);
+                                return (
+                                  <li key={r.feature.id}>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleSel("feature", r.feature.id)}
+                                      aria-pressed={on}
+                                      className={cn(
+                                        "flex w-full items-center gap-3 py-2 pr-3 pl-6 text-left hover:bg-p2",
+                                        on && "bg-p3 shadow-[inset_3px_0_0_var(--color-clay)]",
+                                      )}
+                                    >
+                                      <span className="w-[86px] shrink-0">
+                                        <Badge tone={PRIORITY_META[r.feature.priority].tone}>
+                                          {PRIORITY_META[r.feature.priority].label}
+                                        </Badge>
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "min-w-0 grow basis-[200px] text-body-sm text-tx",
+                                          r.feature.priority === "wont" && "text-tx3",
+                                        )}
+                                      >
+                                        {r.feature.title}
+                                      </span>
+                                      <span
+                                        className="w-[150px] shrink-0 truncate text-caption text-tx3"
+                                        title={
+                                          r.also.length
+                                            ? `Aussi dans : ${r.also.join(", ")}`
+                                            : undefined
+                                        }
+                                      >
+                                        {r.also.length > 0 && `aussi : ${r.also.join(" · ")}`}
+                                      </span>
+                                      <span className="flex w-[170px] shrink-0 flex-wrap gap-1">
+                                        {featureRoles(r.feature).map((x) => (
+                                          <RolePill key={x.id} doc={doc} {...x} />
+                                        ))}
+                                      </span>
+                                      <span className="flex w-[92px] shrink-0 items-center gap-1.5 text-caption text-tx2">
+                                        <span
+                                          className="size-2 shrink-0 rounded-full"
+                                          style={{ background: PROGRESS_META[r.progress].dot }}
+                                        />
+                                        {PROGRESS_META[r.progress].label}
+                                      </span>
+                                      <span
+                                        className="w-[30px] shrink-0 text-right text-caption text-amber"
+                                        title={
+                                          qs.length
+                                            ? `${qs.length} question(s) en attente`
+                                            : undefined
+                                        }
+                                      >
+                                        {qs.length > 0 && `? ${qs.length}`}
+                                      </span>
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+                      <div className="border-t border-line px-3 py-2">
+                        <AddInput
+                          placeholder={`Nouvelle fonctionnalité dans ${b.name}…`}
+                          label="Ajouter"
+                          onAdd={(title) => addFeature(b, title)}
+                        />
                       </div>
-                    ))}
-                  </div>
-                </section>
-              ))}
+                    </div>
+                  </section>
+                );
+              })}
             </div>
           </div>
         </div>
       </div>
 
-      {found && (
-        <Detail
-          doc={doc}
-          block={found.block}
-          feature={found.feature}
-          issues={issues}
-          questions={questionsOf(questions, found.block, found.feature)}
-          onClose={() => setSelected(null)}
-          onEdit={() => onEdit(found.block.id, found.feature.id)}
-        />
+      {selected && (
+        <aside className="relative w-[360px] shrink-0 overflow-y-auto border-l border-line bg-panel">
+          <Button
+            size="xs"
+            variant="ghost"
+            icon="close"
+            iconOnly
+            aria-label="Fermer le panneau"
+            className="absolute top-3 right-3 z-10"
+            onClick={() => setSelected(null)}
+          />
+          <SidePanel
+            repo={repo}
+            doc={doc}
+            selected={selected}
+            issues={issues}
+            questions={questions}
+            services={services}
+            designs={designs}
+            saved={saved}
+            onChange={onChange}
+            onSelect={setSelected}
+            onAi={ai}
+            onOpenMaquette={openMaquette}
+          />
+        </aside>
       )}
     </div>
   );
 }
 
-/** En-tête d'une sous-catégorie du bloc : écran, back-end, données, ou aucune. */
-function SectionHeader({ page, count }: { page: FPage | null; count: number }) {
-  const meta = page ? PAGE_KIND_META[page.kind] : null;
+/** Panneau de droite : l'éditeur de la fonctionnalité, de la sous-catégorie, du bloc… */
+function SidePanel({
+  repo,
+  doc,
+  selected,
+  issues,
+  questions,
+  services,
+  designs,
+  saved,
+  onChange,
+  onSelect,
+  onAi,
+  onOpenMaquette,
+}: {
+  repo: string;
+  doc: Fonctionnel;
+  selected: NonNullable<Selected>;
+  issues: Record<string, LinkedIssue>;
+  questions: readonly Question[];
+  services: TechService[];
+  designs: DesignOption[];
+  saved: boolean;
+  onChange: (next: Fonctionnel) => void;
+  onSelect: (s: Selected) => void;
+  onAi: (action: string, context: unknown) => void;
+  onOpenMaquette: (artefact: string, screen?: string) => void;
+}) {
+  const setBlock = (id: string, edit: (b: FBlock) => FBlock) =>
+    onChange(updateBlock(doc, id, edit));
+  if (selected.kind === "roles")
+    return (
+      <Panel title="Rôles du projet" icon="user">
+        <RolesEditor doc={doc} onChange={onChange} />
+      </Panel>
+    );
+  if (selected.kind === "entity") {
+    const b = doc.blocks.find((x) => x.id === selected.block);
+    if (!b) return null;
+    return (
+      <EntityEditor
+        key={`${b.id}:${selected.index}`}
+        block={b}
+        index={selected.index}
+        onChange={(next) => setBlock(b.id, () => next)}
+        onRemoved={() => onSelect({ kind: "block", id: b.id })}
+      />
+    );
+  }
+  if (selected.kind === "feature") {
+    const b = doc.blocks.find((blk) => blk.features.some((f) => f.id === selected.id));
+    const x = b?.features.find((f) => f.id === selected.id);
+    if (!b || !x) return null;
+    const qs = questionsOf(questions, b, x);
+    return (
+      <>
+        <FeatureEditor
+          key={x.id}
+          doc={doc}
+          block={b}
+          feature={x}
+          issues={issues}
+          canAsk={saved}
+          onChange={(next) =>
+            setBlock(b.id, (blk) => ({
+              ...blk,
+              features: blk.features.map((f) => (f.id === x.id ? next : f)),
+            }))
+          }
+          onRemove={() => {
+            onChange(removeFeature(doc, x.id));
+            onSelect(null);
+          }}
+          onAskIssues={() => onAi("fonctionnel-vers-issues", issuesContext(repo, b.id, [x.id]))}
+          onOpenIssue={(n) =>
+            void cadence.navigate("issue", { repo, number: String(n), from: "fonctionnel" })
+          }
+        />
+        <div className="flex flex-col gap-1.5 border-t border-line p-4 text-body-sm">
+          <Sub>Questions en attente</Sub>
+          {qs.length === 0 ? (
+            <span className="text-caption text-tx3">Aucune.</span>
+          ) : (
+            qs.map((q) => (
+              <button
+                key={q.number}
+                type="button"
+                className="flex gap-2 text-left hover:text-clay"
+                onClick={() => void cadence.navigate("questions")}
+              >
+                <span className="mono shrink-0 text-caption text-amber">Q{q.number}</span>
+                <span className="text-tx">{q.text}</span>
+              </button>
+            ))
+          )}
+        </div>
+      </>
+    );
+  }
+  if (selected.kind === "page") {
+    const b = doc.blocks.find((blk) => blk.pages.some((p) => p.id === selected.id));
+    const p = b?.pages.find((x) => x.id === selected.id);
+    if (!b || !p) return null;
+    return (
+      <PageEditor
+        key={p.id}
+        doc={doc}
+        block={b}
+        page={p}
+        designs={designs}
+        canGenerate={saved}
+        onChange={(next) =>
+          setBlock(b.id, (blk) => ({
+            ...blk,
+            pages: blk.pages.map((x) => (x.id === p.id ? next : x)),
+          }))
+        }
+        onKind={(kind) => onChange(setPageKind(doc, p.id, kind))}
+        onRemove={() => {
+          onChange(removePage(doc, p.id));
+          onSelect(null);
+        }}
+        onOpenFeature={(id) => onSelect({ kind: "feature", id })}
+        onGenerate={() => onAi("generer-maquette", maquetteContext(repo, b.id, p.id))}
+        onOpenMaquette={onOpenMaquette}
+      />
+    );
+  }
+  const b = doc.blocks.find((x) => x.id === selected.id);
+  if (!b) return null;
   return (
-    <div className="flex items-center gap-2 border-b border-line bg-p2 px-3 py-1.5">
+    <BlockPanel
+      key={b.id}
+      doc={doc}
+      block={b}
+      issues={issues}
+      services={services}
+      onChange={onChange}
+      onSelect={onSelect}
+      onOpenMaquette={onOpenMaquette}
+    />
+  );
+}
+
+/** Bloc : maquette, propriétés, sous-catégories et données (ajouts compris). */
+function BlockPanel({
+  doc,
+  block: b,
+  issues,
+  services,
+  onChange,
+  onSelect,
+  onOpenMaquette,
+}: {
+  doc: Fonctionnel;
+  block: FBlock;
+  issues: Record<string, LinkedIssue>;
+  services: TechService[];
+  onChange: (next: Fonctionnel) => void;
+  onSelect: (s: Selected) => void;
+  onOpenMaquette: (artefact: string, screen?: string) => void;
+}) {
+  const [kind, setKind] = useState<PageKind>("ecran");
+  const setBlock = (edit: (x: FBlock) => FBlock) => onChange(updateBlock(doc, b.id, edit));
+  const screens = b.pages.filter(isScreen);
+  const drawn = screens.filter((p) => b.maquette && p.maquette === b.maquette);
+  return (
+    <Panel title="Bloc" icon="layers">
+      <div className="flex flex-col gap-1.5">
+        <Sub>Maquette du bloc</Sub>
+        {b.maquette ? (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-caption leading-[1.5] text-tx2">
+              {drawn.length} écran(s) sur {screens.length} dessiné(s) dans l'app cliquable du bloc.
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon="eye"
+              className="self-start"
+              onClick={() => onOpenMaquette(b.maquette!)}
+            >
+              Ouvrir la maquette
+            </Button>
+          </div>
+        ) : (
+          <span className="text-caption leading-[1.5] text-tx3">
+            Pas encore de maquette : « Dessiner » sur un écran de la liste la crée, les écrans
+            suivants s'y ajoutent.
+          </span>
+        )}
+      </div>
+      <BlockEditor
+        block={b}
+        services={services}
+        issues={issues}
+        onChange={(next) => setBlock(() => next)}
+      />
+      <div className="flex flex-col gap-1.5">
+        <Sub>Sous-catégories · {b.pages.length}</Sub>
+        {b.pages.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {b.pages.map((p) => (
+              <Chip key={p.id} onClick={() => onSelect({ kind: "page", id: p.id })}>
+                {p.name}
+                {!isScreen(p) && ` · ${PAGE_KIND_META[p.kind].label}`}
+              </Chip>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Type de la sous-catégorie">
+          {PAGE_KINDS.map((k) => (
+            <Chip key={k} on={kind === k} onClick={() => setKind(k)} title={PAGE_KIND_META[k].hint}>
+              {PAGE_KIND_META[k].label}
+            </Chip>
+          ))}
+        </div>
+        <AddInput
+          placeholder={PAGE_KIND_META[kind].placeholder}
+          label="Ajouter"
+          onAdd={(name) => {
+            const p = newPage(doc, name, [], kind);
+            setBlock((blk) => ({ ...blk, pages: [...blk.pages, p] }));
+            onSelect({ kind: "page", id: p.id });
+          }}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Sub>Données · {b.entities.length}</Sub>
+        {b.entities.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {b.entities.map((e, i) => (
+              <Chip
+                key={i}
+                title={e.fields.join(", ") || undefined}
+                onClick={() => onSelect({ kind: "entity", block: b.id, index: i })}
+              >
+                {e.name || "Entité"}
+              </Chip>
+            ))}
+          </div>
+        )}
+        <AddInput
+          placeholder="Nouvelle entité (Commande, Client…)"
+          label="Ajouter"
+          onAdd={(name) => {
+            setBlock((blk) => ({
+              ...blk,
+              entities: [...blk.entities, { name, fields: [], description: "" }],
+            }));
+            onSelect({ kind: "entity", block: b.id, index: b.entities.length });
+          }}
+        />
+      </div>
+    </Panel>
+  );
+}
+
+/** En-tête d'une sous-catégorie : la modifier, ouvrir ou dessiner son écran dans la maquette. */
+function SectionHeader({
+  block: b,
+  page,
+  count,
+  on,
+  canDraw,
+  onSelect,
+  onOpenMaquette,
+  onDraw,
+}: {
+  block: FBlock;
+  page: FPage | null;
+  count: number;
+  on: boolean;
+  canDraw: boolean;
+  onSelect?: () => void;
+  onOpenMaquette: (artefact: string, screen?: string) => void;
+  onDraw: () => void;
+}) {
+  const meta = page ? PAGE_KIND_META[page.kind] : null;
+  const inBlock = !!page?.maquette && page.maquette === b.maquette;
+  const label: ReactNode = (
+    <>
       <Icon name={meta?.icon ?? "folder"} size={12} className="shrink-0 text-tx3" />
       <span
         className={cn("truncate text-caption font-semibold", page ? "text-tx" : "text-tx3")}
@@ -316,6 +754,62 @@ function SectionHeader({ page, count }: { page: FPage | null; count: number }) {
       </span>
       {page && !isScreen(page) && <Badge tone="muted">{meta!.label}</Badge>}
       <span className="text-caption text-tx3">{count}</span>
+    </>
+  );
+  return (
+    <div
+      className={cn(
+        "flex min-h-[30px] items-center gap-2 border-b border-line bg-p2 px-3 py-1",
+        on && "bg-p3 shadow-[inset_3px_0_0_var(--color-clay)]",
+      )}
+    >
+      {onSelect ? (
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-pressed={on}
+          title="Modifier la sous-catégorie : type, rôles, navigation, maquette"
+          className="flex min-w-0 grow items-center gap-2 text-left hover:underline"
+        >
+          {label}
+        </button>
+      ) : (
+        <span className="flex min-w-0 grow items-center gap-2">{label}</span>
+      )}
+      {page &&
+        isScreen(page) &&
+        (page.maquette ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon="eye"
+            title={
+              inBlock
+                ? "Ouvrir la maquette du bloc sur cet écran"
+                : "Ouvrir la maquette de cet écran"
+            }
+            onClick={() => onOpenMaquette(page.maquette!, inBlock ? page.id : undefined)}
+          >
+            Voir l'écran
+          </Button>
+        ) : (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon="sparkle"
+            disabled={!canDraw}
+            title={
+              !canDraw
+                ? "Enregistrez d'abord vos modifications : l'IA lit le dépôt"
+                : b.maquette
+                  ? "L'IA ajoute cet écran à la maquette du bloc"
+                  : "L'IA crée la maquette du bloc avec cet écran"
+            }
+            onClick={onDraw}
+          >
+            Dessiner
+          </Button>
+        ))}
     </div>
   );
 }
@@ -441,170 +935,5 @@ function BlockTile({
         <Icon name="arrowRight" size={13} />
       </button>
     </div>
-  );
-}
-
-function Detail({
-  doc,
-  block: b,
-  feature: x,
-  issues,
-  questions,
-  onClose,
-  onEdit,
-}: {
-  doc: Fonctionnel;
-  block: FBlock;
-  feature: FFeature;
-  issues: Record<string, LinkedIssue>;
-  questions: Question[];
-  onClose: () => void;
-  onEdit: () => void;
-}) {
-  const story = storyText(doc, x);
-  const progress = featureProgress(x, issues);
-  return (
-    <aside
-      className="absolute inset-y-0 right-0 z-10 flex w-[380px] max-w-full flex-col border-l border-line bg-panel shadow-xl"
-      aria-label={`Détail : ${x.title}`}
-    >
-      <div className="flex items-start gap-2 border-b border-line px-4 py-3">
-        <div className="flex min-w-0 grow flex-col gap-1">
-          <span className="flex items-center gap-1.5 text-caption text-tx3">
-            <span
-              className="size-2 shrink-0 rounded-[3px]"
-              style={{ background: blockColor(doc, b) }}
-            />
-            {b.name}
-          </span>
-          <h3 className="text-body font-semibold text-tx">{x.title}</h3>
-          <span className="flex flex-wrap items-center gap-1.5">
-            <Badge tone={PRIORITY_META[x.priority].tone}>{PRIORITY_META[x.priority].label}</Badge>
-            <span className="flex items-center gap-1.5 text-caption text-tx2">
-              <span
-                className="size-2 rounded-full"
-                style={{ background: PROGRESS_META[progress].dot }}
-              />
-              {PROGRESS_META[progress].label}
-            </span>
-          </span>
-        </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          icon="close"
-          iconOnly
-          aria-label="Fermer"
-          onClick={onClose}
-        />
-      </div>
-      <div className="flex min-h-0 grow flex-col gap-4 overflow-y-auto px-4 py-3 text-body-sm">
-        {story && <p className="text-tx">{story}</p>}
-        <DetailSection title="Qui">
-          <div className="flex flex-col gap-1">
-            {featureRoles(x).map((r) => (
-              <span key={r.id} className="flex items-center gap-2">
-                <RolePill doc={doc} {...r} />
-                <span className="text-caption text-tx3">
-                  {r.story ? "porte la fonctionnalité" : ""}
-                  {r.story && r.access ? " · " : ""}
-                  {r.access ? ACCESS_META[r.access].label.toLowerCase() : ""}
-                </span>
-              </span>
-            ))}
-            {featureRoles(x).length === 0 && <span className="text-tx3">Aucun rôle indiqué.</span>}
-          </div>
-        </DetailSection>
-        <DetailSection title="Où">
-          {x.pages.length ? (
-            <div className="flex flex-col gap-1">
-              {x.pages.map((id) => {
-                const p = doc.blocks.flatMap((blk) => blk.pages).find((y) => y.id === id);
-                const meta = PAGE_KIND_META[p?.kind ?? "ecran"];
-                return (
-                  <span key={id} className="flex items-center gap-1.5 text-tx">
-                    <Icon name={meta.icon} size={12} className="shrink-0 text-tx3" />
-                    {p?.name ?? id}
-                    <span className="text-caption text-tx3">{meta.label}</span>
-                  </span>
-                );
-              })}
-            </div>
-          ) : (
-            <span className="text-tx3">Sans sous-catégorie.</span>
-          )}
-        </DetailSection>
-        {x.criteria.length > 0 && (
-          <DetailSection title="Critères d'acceptation">
-            <ul className="flex list-disc flex-col gap-1 pl-4 text-tx">
-              {x.criteria.map((c, i) => (
-                <li key={i}>{c}</li>
-              ))}
-            </ul>
-          </DetailSection>
-        )}
-        <DetailSection title="Issues">
-          {x.issues.length === 0 ? (
-            <span className="text-tx3">Aucune issue liée.</span>
-          ) : (
-            <div className="flex flex-col gap-1">
-              {x.issues.map((n) => {
-                const i = issues[String(n)];
-                return (
-                  <button
-                    key={n}
-                    type="button"
-                    className="flex items-center gap-2 text-left hover:text-clay"
-                    disabled={!i}
-                    onClick={() => i && void cadence.openExternal(i.url)}
-                  >
-                    <span className="mono text-caption text-tx3">#{n}</span>
-                    <span className="truncate text-tx">{i?.title ?? "issue introuvable"}</span>
-                    {i && (
-                      <Badge tone={i.state === "closed" ? "green" : "neutral"}>
-                        {i.state === "closed" ? "fermée" : "ouverte"}
-                      </Badge>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </DetailSection>
-        <DetailSection title="Questions en attente">
-          {questions.length === 0 ? (
-            <span className="text-tx3">Aucune.</span>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {questions.map((q) => (
-                <button
-                  key={q.number}
-                  type="button"
-                  className="flex gap-2 text-left hover:text-clay"
-                  onClick={() => void cadence.navigate("questions")}
-                >
-                  <span className="mono shrink-0 text-caption text-amber">Q{q.number}</span>
-                  <span className="text-tx">{q.text}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </DetailSection>
-      </div>
-      <div className="flex justify-end gap-2 border-t border-line px-4 py-3">
-        <Button size="sm" variant="primary" icon="pen" onClick={onEdit}>
-          Modifier dans le bloc
-        </Button>
-      </div>
-    </aside>
-  );
-}
-
-function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-1.5">
-      <h4 className="text-tiny font-semibold tracking-wide text-tx3 uppercase">{title}</h4>
-      {children}
-    </section>
   );
 }
