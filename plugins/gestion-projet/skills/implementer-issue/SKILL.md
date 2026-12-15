@@ -155,3 +155,12 @@ deviner. Ne modifie pas ces documents.
 10. **Résultat.** Termine par un résumé court : dépôt, branche, PR, fichiers modifiés, tests. En
    cas d'échec, dis à quelle étape et ce qui reste dans le worktree (ne le supprime pas : Cadence
    le gère).
+
+## Questions en suspens
+
+Quand un point est flou et que personne n'est là pour trancher (règle métier, choix du client,
+cas limite), ne bloque pas : note-le avec `gestion-projet__save_question` (`text`, `context`,
+`to` : `client` ou `equipe`, `blocking` si rien n'avance sans la réponse, une `hypothesis` : ce
+que tu retiens pour avancer, et `add_links` : issue, fonctionnalité…), puis continue avec cette
+hypothèse et signale-la dans ton compte rendu. Avant, regarde `list_questions` : la question est
+peut-être déjà posée, ou répondue.

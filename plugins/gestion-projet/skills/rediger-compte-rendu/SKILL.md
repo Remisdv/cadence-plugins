@@ -86,3 +86,11 @@ Sans `repo`, demande sur quel dépôt travailler.
 
 Ne crée pas d'issues à partir des actions sauf si l'utilisateur le demande explicitement (les
 actions se cochent dans la fiche).
+
+## Questions du client
+
+Si les notes contiennent des questions restées sans réponse, ou des réponses du client à des
+questions du registre (`gestion-projet__list_questions`), propose-les avec le compte-rendu :
+nouvelles questions (`save_question`, liées à la réunion avec `add_links.reunions`), réponses
+(`answer_question` avec `by: { "kind": "client", "name": "<nom>" }`). Comme la fiche, rien n'est
+enregistré sans accord.

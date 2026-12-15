@@ -5,7 +5,7 @@ roadmap, planning, versions et pull requests, avec l'IA pour compléter, dévelo
 
 <img src="../../docs/captures/gestion-projet-issues.png" alt="Vue Issues : table groupée par domaine" width="840">
 
-Plugin officiel, groupe **Projet** du rail. Version 0.10.0. Il travaille directement sur vos dépôts
+Plugin officiel, groupe **Projet** du rail. Version 0.11.0. Il travaille directement sur vos dépôts
 GitHub : les issues, labels, milestones et pull requests restent la source de vérité, et toute
 l'équipe voit la même chose, dans Cadence comme sur GitHub.
 
@@ -101,8 +101,12 @@ version et l'issue liée.
 
 ### 6. L'architecture et les maquettes sont dans le dépôt
 
-La vue **Architecture fonctionnelle** décrit le produit tel que les utilisateurs le vivent : une
-carte de grands blocs (espace client, back-office, API, stockage…) reliés par des flux, puis, dans
+La vue **Architecture fonctionnelle** décrit le produit tel que les utilisateurs le vivent. En
+arrivant, la **vue d'ensemble** montre toutes les fonctionnalités d'un coup : à gauche les blocs
+en petit (cliquer un bloc filtre) et leurs flux, à droite la liste complète, une ligne par
+fonctionnalité avec sa priorité, ses pages, ses rôles, son avancement et ses questions en attente ;
+on cherche, on filtre par rôle ou par priorité, et un clic ouvre le détail. L'onglet « Carte des
+blocs » garde la carte de grands blocs (espace client, back-office, API, stockage…) reliés par des flux, puis, dans
 chaque bloc, les fonctionnalités en user stories priorisées (MoSCoW) avec leurs critères
 d'acceptation, les pages et leur navigation par rôle, la matrice des droits et les données. Une
 page peut recevoir sa maquette HTML cliquable, générée par l'IA et rangée dans les Artefacts ;
@@ -152,6 +156,16 @@ ouvertes ; « Rédiger avec l'IA » met en forme des notes brutes ou une transcr
 qu'après votre accord. Chaque fiche est un fichier Markdown du dépôt (`docs/intern/Réunions`),
 lisible sur GitHub et dans Documents, et les IA la consultent pour savoir ce qui a été décidé.
 
+La vue **Questions** réunit tout ce qui attend une réponse : ce qu'il faut demander au client, ce
+que l'équipe doit trancher, et ce qu'une IA a relevé en travaillant (elle note d'elle-même le point
+flou, avec l'**hypothèse** qu'elle retient pour avancer, à valider). Chaque réponse garde **qui l'a
+donnée** : vous, un membre, le client (avec son nom) ou une IA à la demande de quelqu'un ; « Demander
+pourquoi » ouvre la discussion avec cette personne et peut remettre la réponse « à revoir ». Une
+question se lie à des fonctionnalités, des issues, des réunions et des documents ; « Répondre avec
+l'IA » et « Faire le point avec l'IA » cherchent les réponses dans le projet et n'enregistrent
+qu'après votre accord. Le registre est un fichier du dépôt (`docs/intern/Questions`, JSON et
+`QUESTIONS.md` lisible sur GitHub).
+
 ### 7. Livrer une version
 
 La vue **Versions** suit chaque version : avancement en story points, PR fusionnées, jours restants,
@@ -166,20 +180,21 @@ la PR de release et la release en brouillon.
 Les boutons lancent l'IA de code que vous avez choisie (Claude Code, Codex CLI ou OpenCode) sur une
 tâche précise :
 
-| Action                                                     | Où                           | Ce qu'elle fait                                                           |
-| ---------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------- |
-| **Compléter l'issue**, **Découper l'issue**                | Issues, fiche d'issue        | précise le contexte et les critères d'acceptation, ou découpe en tâches   |
-| **Implémenter**                                            | Issues, sprint               | code l'issue dans une copie de travail dédiée et ouvre une PR             |
-| **Développer le sprint**                                   | Sprint en cours              | enchaîne les issues du sprint                                             |
-| **Relire et valider**                                      | Sprint, colonne « En revue » | relit une ou plusieurs PR, puis approuve et fusionne après votre accord   |
-| **Depuis un document**                                     | Issues                       | crée des issues chiffrées depuis un cahier des charges ou un compte rendu |
-| **Proposer des issues**                                    | Roadmap                      | complète un jalon                                                         |
-| **Planifier avec l'IA**                                    | Planning                     | construit le Gantt                                                        |
-| **Rédiger avec l'IA**, **Compte-rendu depuis des notes**   | Réunions                     | tire notes, décisions et actions de notes brutes, enregistre après accord |
-| **Rédiger avec l'IA**, **Proposer les issues avec l'IA**, **Générer la maquette avec l'IA** | Architecture fonctionnelle | complète blocs, user stories, pages et droits ; propose issues, estimations et jalons ; dessine la maquette d'une page |
-| **Adapter le code à l'architecture**                       | Architecture technique       | range le code selon l'arborescence cible et corrige les règles enfreintes |
-| **Créer des issues depuis cet artefact**, **Créer un design**, **Importer** | Artefacts   | découpe un design ou une étude en issues, commande un design à l'IA, ou récupère un artefact claude.ai |
-| **Préparer la release**                                    | Versions                     | notes de version, PR de release et release en brouillon                   |
+| Action                                                                                      | Où                           | Ce qu'elle fait                                                                                                        |
+| ------------------------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Compléter l'issue**, **Découper l'issue**                                                 | Issues, fiche d'issue        | précise le contexte et les critères d'acceptation, ou découpe en tâches                                                |
+| **Implémenter**                                                                             | Issues, sprint               | code l'issue dans une copie de travail dédiée et ouvre une PR                                                          |
+| **Développer le sprint**                                                                    | Sprint en cours              | enchaîne les issues du sprint                                                                                          |
+| **Relire et valider**                                                                       | Sprint, colonne « En revue » | relit une ou plusieurs PR, puis approuve et fusionne après votre accord                                                |
+| **Depuis un document**                                                                      | Issues                       | crée des issues chiffrées depuis un cahier des charges ou un compte rendu                                              |
+| **Proposer des issues**                                                                     | Roadmap                      | complète un jalon                                                                                                      |
+| **Planifier avec l'IA**                                                                     | Planning                     | construit le Gantt                                                                                                     |
+| **Rédiger avec l'IA**, **Compte-rendu depuis des notes**                                    | Réunions                     | tire notes, décisions et actions de notes brutes, enregistre après accord                                              |
+| **Répondre avec l'IA**, **Faire le point avec l'IA**                                        | Questions                    | cherche les réponses dans le projet, propose réponses ou hypothèses sourcées, enregistre après accord                  |
+| **Rédiger avec l'IA**, **Proposer les issues avec l'IA**, **Générer la maquette avec l'IA** | Architecture fonctionnelle   | complète blocs, user stories, pages et droits ; propose issues, estimations et jalons ; dessine la maquette d'une page |
+| **Adapter le code à l'architecture**                                                        | Architecture technique       | range le code selon l'arborescence cible et corrige les règles enfreintes                                              |
+| **Créer des issues depuis cet artefact**, **Créer un design**, **Importer**                 | Artefacts                    | découpe un design ou une étude en issues, commande un design à l'IA, ou récupère un artefact claude.ai                 |
+| **Préparer la release**                                                                     | Versions                     | notes de version, PR de release et release en brouillon                                                                |
 
 L'IA ne pousse jamais sur la branche par défaut. Les pull requests et les releases sont créées en
 brouillon.

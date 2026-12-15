@@ -91,6 +91,7 @@ export function Bloc({
   services,
   designs,
   saved,
+  initialFeature,
   onChange,
   onBack,
 }: {
@@ -102,11 +103,15 @@ export function Bloc({
   designs: DesignOption[];
   /** Le document affiché est celui du dépôt (rien à enregistrer) : l'IA peut partir de lui. */
   saved: boolean;
+  /** Fonctionnalité à sélectionner à l'ouverture (depuis la vue d'ensemble). */
+  initialFeature?: string | null;
   onChange: (next: Fonctionnel) => void;
   onBack: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("features");
-  const [selected, setSelected] = useState<Selected>(null);
+  const [selected, setSelected] = useState<Selected>(
+    initialFeature ? { kind: "feature", id: initialFeature } : null,
+  );
   const color = blockColor(doc, b);
   const setBlock = (edit: (x: FBlock) => FBlock) => onChange(updateBlock(doc, b.id, edit));
   const ai = (action: string, context: unknown) =>
@@ -320,7 +325,7 @@ export function Bloc({
               className="[&_svg]:rotate-180"
               onClick={onBack}
             >
-              Carte
+              Retour
             </Button>
             <span className="size-3 shrink-0 rounded-full" style={{ background: color }} />
             <h2 className="min-w-0 truncate font-display text-title">{b.name}</h2>

@@ -29,6 +29,9 @@
 //! - Anciens designs (Claude Design) : `list_designs`, `get_design`, `design_add`, `design_update`,
 //!   `design_delete` ; fichiers sous `design/<id>`, registre dans l'issue d'état, à migrer en artefacts.
 //! - Planning (Gantt) : `planning_get`, `planning_save` (issue cachée `cadence/planning`).
+//! - Questions du projet : `list_questions`, `save_question` (poser, compléter, hypothèse),
+//!   `answer_question`, `comment_question`, `delete_question` (réservé à l'UI) ; un fichier
+//!   `<documents_dir>/Questions/questions.json` (+ `QUESTIONS.md`) (voir `questions_tools`).
 //! - Réunions (comptes-rendus) : `list_reunions`, `get_reunion`, `save_reunion`,
 //!   `delete_reunion` (réservé à l'UI) ; fichiers Markdown sous `<documents_dir>/Réunions`
 //!   (voir `reunions_tools`).
@@ -71,6 +74,7 @@ use crate::{
 
 mod artefacts_tools;
 mod fonctionnel_tools;
+mod questions_tools;
 mod reunions_tools;
 
 type ToolResult = Result<CallToolResult, McpError>;
@@ -127,6 +131,10 @@ const WRITE_TOOLS: &[&str] = &[
     "artefact_migrate_design",
     "fonctionnel_save",
     "fonctionnel_link",
+    "save_question",
+    "answer_question",
+    "comment_question",
+    "delete_question",
 ];
 
 /// `_meta` d'un outil appelable seulement par l'UI du plugin (contrat Cadence).
@@ -933,7 +941,8 @@ impl GestionProjet {
             tool_router: Self::tool_router()
                 + Self::reunions_router()
                 + Self::artefacts_router()
-                + Self::fonctionnel_router(),
+                + Self::fonctionnel_router()
+                + Self::questions_router(),
         })
     }
 
@@ -4045,6 +4054,11 @@ mod tests {
             "fonctionnel_get",
             "fonctionnel_save",
             "fonctionnel_link",
+            "list_questions",
+            "save_question",
+            "answer_question",
+            "comment_question",
+            "delete_question",
         ] {
             assert!(names.iter().any(|n| n == expected), "outil {expected} absent");
         }
@@ -4065,6 +4079,10 @@ mod tests {
             "fonctionnel_get",
             "fonctionnel_save",
             "fonctionnel_link",
+            "list_questions",
+            "save_question",
+            "answer_question",
+            "comment_question",
         ] {
             assert!(
                 ServerHandler::get_tool(&s, name).is_some(),

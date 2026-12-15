@@ -90,3 +90,12 @@ uniques dans **tout** le document (préfixe court du bloc : `ec-`, `bo-`) ; `pri
    diffèrent ; s'il refuse une donnée (rôle inconnu, page absente), corrige et réessaie.
 7. **Compte rendu** : ce qui a été enregistré, les questions ouvertes, et la suite possible :
    « Générer la maquette avec l'IA » sur une page, « Proposer les issues avec l'IA ».
+
+## Questions en suspens
+
+Quand un point est flou et que personne n'est là pour trancher (règle métier, choix du client,
+cas limite), ne bloque pas : note-le avec `gestion-projet__save_question` (`text`, `context`,
+`to` : `client` ou `equipe`, `blocking` si rien n'avance sans la réponse, une `hypothesis` : ce
+que tu retiens pour avancer, et `add_links` : issue, fonctionnalité…), puis continue avec cette
+hypothèse et signale-la dans ton compte rendu. Avant, regarde `list_questions` : la question est
+peut-être déjà posée, ou répondue.

@@ -17,6 +17,7 @@ mod model;
 mod planning;
 mod projet;
 mod pulls;
+mod questions;
 mod reunions;
 mod server;
 mod sprint;

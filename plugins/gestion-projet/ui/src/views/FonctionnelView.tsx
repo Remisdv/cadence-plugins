@@ -1,6 +1,7 @@
 /**
- * Architecture fonctionnelle (recueil du besoin) : une carte de gros blocs fonctionnels reliés par
- * des flux ; on entre dans un bloc pour ses fonctionnalités (user stories MoSCoW), ses pages
+ * Architecture fonctionnelle (recueil du besoin). En arrivant, la vue d'ensemble montre toutes les
+ * fonctionnalités d'un coup (bloc, pages, rôles, avancement, questions) ; l'onglet « Carte » garde
+ * la carte des gros blocs fonctionnels reliés par des flux ; on entre dans un bloc pour ses fonctionnalités (user stories MoSCoW), ses pages
  * (navigation, maquettes), la matrice des droits et ses données. Brouillon local ; « Enregistrer »
  * commite `architecture/fonctionnel.json` et `FONCTIONNEL.md` sur la branche par défaut
  * (`fonctionnel_save`, refus si le document a changé : `sha`). Les IA lisent tout
@@ -22,12 +23,14 @@ import {
   type Fonctionnel,
   type FonctionnelResponse,
 } from "../fonctionnel";
-import { EmptyCard, Loading, NoRepos, PageHeader, ToolError } from "../components";
+import { EmptyCard, Loading, NoRepos, PageHeader, SegmentedTabs, ToolError } from "../components";
+import type { QuestionList } from "../questions";
 import { useLiveRefresh } from "../useLiveRefresh";
 import { useSelection } from "../useRepos";
 import { useTool } from "../useTool";
 import { Bloc } from "./fonctionnel/Bloc";
 import { Carte } from "./fonctionnel/Carte";
+import { Ensemble } from "./fonctionnel/Ensemble";
 
 const notifyError = (e: unknown) =>
   cadence.notify(isCadenceError(e) ? e.message : String(e), "error");
@@ -48,6 +51,8 @@ export function FonctionnelView() {
     String(tick),
     enabled,
   );
+  const questionList = useTool<QuestionList>("list_questions", { repo }, String(tick), enabled);
+  const questions = questionList.data?.repo === repo ? questionList.data.questions : [];
   useLiveRefresh(repo ? [repo] : [], reload);
   const loaded = data?.repo === repo ? data : null;
   const designs =
@@ -60,6 +65,12 @@ export function FonctionnelView() {
   const [sha, setSha] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [inside, setInside] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [mode, setMode] = useState<"ensemble" | "carte">("ensemble");
+  const enter = (block: string | null, feature: string | null = null) => {
+    setFocus(feature);
+    setInside(block);
+  };
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
@@ -177,21 +188,51 @@ export function FonctionnelView() {
         services={loaded.services}
         designs={designs}
         saved={saved}
+        initialFeature={focus}
         onChange={setDraft}
-        onBack={() => setInside(null)}
+        onBack={() => enter(null)}
       />
     );
   else
     body = (
-      <ReactFlowProvider>
-        <Carte
-          doc={draft}
-          issues={loaded.issues}
-          services={loaded.services}
-          onChange={setDraft}
-          onEnter={setInside}
-        />
-      </ReactFlowProvider>
+      <div className="flex h-full flex-col">
+        <div className="flex items-center gap-3 border-b border-line px-5 py-2">
+          <SegmentedTabs
+            items={[
+              { id: "ensemble", label: "Vue d'ensemble" },
+              { id: "carte", label: "Carte des blocs" },
+            ]}
+            value={mode}
+            onChange={setMode}
+            label="Affichage"
+          />
+          <span className="text-caption text-tx3">
+            {mode === "ensemble"
+              ? "Toutes les fonctionnalités : cliquez-en une pour son détail, ouvrez un bloc pour modifier."
+              : "Ajoutez, placez et reliez les blocs ; la flèche d'un bloc l'ouvre."}
+          </span>
+        </div>
+        <div className="min-h-0 grow">
+          {mode === "ensemble" ? (
+            <Ensemble
+              doc={draft}
+              issues={loaded.issues}
+              questions={questions}
+              onEdit={(block, feature) => enter(block, feature ?? null)}
+            />
+          ) : (
+            <ReactFlowProvider>
+              <Carte
+                doc={draft}
+                issues={loaded.issues}
+                services={loaded.services}
+                onChange={setDraft}
+                onEnter={(id) => enter(id)}
+              />
+            </ReactFlowProvider>
+          )}
+        </div>
+      </div>
     );
 
   const needSave = dirty ? "Enregistrez d'abord vos modifications : l'IA lit le dépôt" : undefined;

@@ -11,6 +11,7 @@ import { IssuesView } from "./views/IssuesView";
 import { IssueView } from "./views/IssueView";
 import { PlanningView } from "./views/PlanningView";
 import { PullRequestsView } from "./views/PullRequestsView";
+import { QuestionsView } from "./views/QuestionsView";
 import { ReunionsView } from "./views/ReunionsView";
 import { RoadmapView } from "./views/RoadmapView";
 import { SetupReposView } from "./views/SetupReposView";
@@ -68,6 +69,8 @@ export function App() {
       return <DocumentsView params={route.params ?? {}} />;
     case "reunions":
       return <ReunionsView />;
+    case "questions":
+      return <QuestionsView />;
     case "fonctionnel":
       return <FonctionnelView />;
     case "architecture":

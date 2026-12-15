@@ -72,3 +72,12 @@ Ceux du skill « Implémenter » (`cadence__repo_checkout`, `gestion-projet__get
 
 Tableau : issue, SP, PR (lien), tests, état ; total des SP livrés en PR ; issues laissées et
 pourquoi. Propose ensuite « Relire les PR » pour les faire relire et fusionner.
+
+## Questions en suspens
+
+Quand un point est flou et que personne n'est là pour trancher (règle métier, choix du client,
+cas limite), ne bloque pas : note-le avec `gestion-projet__save_question` (`text`, `context`,
+`to` : `client` ou `equipe`, `blocking` si rien n'avance sans la réponse, une `hypothesis` : ce
+que tu retiens pour avancer, et `add_links` : issue, fonctionnalité…), puis continue avec cette
+hypothèse et signale-la dans ton compte rendu. Avant, regarde `list_questions` : la question est
+peut-être déjà posée, ou répondue.

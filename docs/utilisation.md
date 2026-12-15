@@ -47,19 +47,20 @@ rail.
 
 ### Les écrans
 
-| Écran               | À quoi il sert                                                                                                                          |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Sprint en cours** | « Démarrer le projet » (durée et capacité des sprints), tableau des tâches par état, burndown, tâches à relire, conversations du sprint |
-| **Issues**          | table groupée par catégorie, état, version ou priorité ; modification en ligne ; « Nouvelle issue », « Depuis un document »             |
-| **Catégories**      | domaines et catégories qui rangent les issues                                                                                           |
-| **Réunions**        | réunions passées et à venir, compte-rendu (notes, décisions, actions avec responsable et échéance), actions ouvertes, « Rédiger avec l'IA » |
-| **Roadmap**         | Gantt des projets (jours, semaines, mois), avancement, détail : issues et assignés                                                      |
-| **Planning**        | diagramme de Gantt libre (phases, personnes, dépendances), « Planifier avec l'IA »                                                      |
-| **Versions**        | versions ouvertes et livrées, notes de version, « Préparer la release »                                                                 |
-| **Architecture fonctionnelle** | carte des blocs fonctionnels et de leurs flux ; dans un bloc : user stories MoSCoW, pages et navigation par rôle, matrice des droits, données ; « Générer la maquette avec l'IA », « Proposer les issues avec l'IA » |
-| **Architecture technique** | canvas des services et de leurs technos, arborescence cible, « Adapter le code »                                                        |
-| **Artefacts**       | études, docs et designs HTML de Claude rangés par service, visionneuse, « Créer des issues depuis cet artefact », « Créer un design »   |
-| **Pull requests**   | PR ouvertes et fermées, CI, revues, « Relire les PR »                                                                                   |
+| Écran                          | À quoi il sert                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sprint en cours**            | « Démarrer le projet » (durée et capacité des sprints), tableau des tâches par état, burndown, tâches à relire, conversations du sprint                                                                                                                                                                                                   |
+| **Issues**                     | table groupée par catégorie, état, version ou priorité ; modification en ligne ; « Nouvelle issue », « Depuis un document »                                                                                                                                                                                                               |
+| **Catégories**                 | domaines et catégories qui rangent les issues                                                                                                                                                                                                                                                                                             |
+| **Réunions**                   | réunions passées et à venir, compte-rendu (notes, décisions, actions avec responsable et échéance), actions ouvertes, « Rédiger avec l'IA »                                                                                                                                                                                               |
+| **Questions**                  | questions au client ou à l'équipe, hypothèses des IA à valider, réponses attribuées (vous, un membre, le client, une IA), « Demander pourquoi », liens vers fonctionnalités, issues, réunions et documents                                                                                                                                |
+| **Roadmap**                    | Gantt des projets (jours, semaines, mois), avancement, détail : issues et assignés                                                                                                                                                                                                                                                        |
+| **Planning**                   | diagramme de Gantt libre (phases, personnes, dépendances), « Planifier avec l'IA »                                                                                                                                                                                                                                                        |
+| **Versions**                   | versions ouvertes et livrées, notes de version, « Préparer la release »                                                                                                                                                                                                                                                                   |
+| **Architecture fonctionnelle** | vue d'ensemble de toutes les fonctionnalités (bloc, pages, rôles, avancement, questions) avec recherche et filtres ; carte des blocs fonctionnels et de leurs flux ; dans un bloc : user stories MoSCoW, pages et navigation par rôle, matrice des droits, données ; « Générer la maquette avec l'IA », « Proposer les issues avec l'IA » |
+| **Architecture technique**     | canvas des services et de leurs technos, arborescence cible, « Adapter le code »                                                                                                                                                                                                                                                          |
+| **Artefacts**                  | études, docs et designs HTML de Claude rangés par service, visionneuse, « Créer des issues depuis cet artefact », « Créer un design »                                                                                                                                                                                                     |
+| **Pull requests**              | PR ouvertes et fermées, CI, revues, « Relire les PR »                                                                                                                                                                                                                                                                                     |
 
 | Sprint en cours                                                                  | Roadmap                                                                   |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -90,6 +91,10 @@ chat, d'autres travaillent en fond.
 - **Rédiger avec l'IA** (fiche d'une réunion) et **Compte-rendu depuis des notes** (Réunions) :
   l'IA tire des notes brutes ou d'une transcription le compte-rendu (notes, décisions, actions avec
   responsable et échéance), vous le montre et ne l'enregistre qu'**après votre accord**.
+- **Répondre avec l'IA** (une question) et **Faire le point avec l'IA** (Questions) : l'IA cherche
+  les réponses dans les documents, comptes-rendus, issues et code, propose réponses ou hypothèses
+  avec leurs sources, et n'enregistre une réponse qu'**après votre accord**. En travaillant (issue,
+  sprint, fonctionnel, compte-rendu), les IA ajoutent d'elles-mêmes les points flous dans Questions.
 - **Rédiger avec l'IA**, **Générer la maquette avec l'IA** et **Proposer les issues avec l'IA**
   (Architecture fonctionnelle) : l'IA complète blocs, user stories, pages et droits à partir des
   documents du projet, dessine la maquette cliquable d'une page (rangée dans les Artefacts), ou

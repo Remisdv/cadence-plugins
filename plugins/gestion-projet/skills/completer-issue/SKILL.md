@@ -94,3 +94,12 @@ les chercher. Sans document, continue normalement.
 - Inventer des exigences, des noms de fichiers ou des API absents du code.
 - Changer le titre, la version, l'assigné ou l'état de l'issue (sauf demande explicite).
 - Écrire en anglais ou recopier le code entier dans la description.
+
+## Questions en suspens
+
+Quand un point est flou et que personne n'est là pour trancher (règle métier, choix du client,
+cas limite), ne bloque pas : note-le avec `gestion-projet__save_question` (`text`, `context`,
+`to` : `client` ou `equipe`, `blocking` si rien n'avance sans la réponse, une `hypothesis` : ce
+que tu retiens pour avancer, et `add_links` : issue, fonctionnalité…), puis continue avec cette
+hypothèse et signale-la dans ton compte rendu. Avant, regarde `list_questions` : la question est
+peut-être déjà posée, ou répondue.

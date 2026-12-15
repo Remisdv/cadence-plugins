@@ -1,7 +1,7 @@
 api = 1
 id = "gestion-projet"
 name = "Gestion de projet"
-version = "0.10.0"
+version = "0.11.0"
 description = "Issues GitHub, kanban, roadmap, sprints, versions et pull requests d'un dépôt (choisi ou créé depuis l'app), avec des skills pour compléter, implémenter et livrer."
 authors = ["Rémi Lhuillier"]
 icon = "icon.svg"
@@ -51,6 +51,14 @@ section = "Pilotage"
 id = "reunions"
 title = "Réunions"
 icon = "book"
+section = "Pilotage"
+
+# Questions en attente (au client, à l'équipe, relevées par une IA) et réponses attribuées ;
+# fichier du dépôt (docs/intern/Questions). Les IA y notent d'elles-mêmes leurs points flous.
+[[ui.views]]
+id = "questions"
+title = "Questions"
+icon = "review"
 section = "Pilotage"
 
 [[ui.views]]
@@ -213,6 +221,13 @@ label = "Rédiger le compte-rendu"
 skill = "rediger-compte-rendu"
 mode = "chat"
 context = "reunion"
+
+[[actions]]
+id = "traiter-questions"
+label = "Traiter les questions avec l'IA"
+skill = "traiter-questions"
+mode = "chat"
+context = "questions"
 
 [[actions]]
 id = "fonctionnel-vers-issues"

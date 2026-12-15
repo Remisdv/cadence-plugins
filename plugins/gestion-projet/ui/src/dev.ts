@@ -30,6 +30,7 @@ import type { CategoryConfig, CategoryList, Domain, DomainView } from "./categor
 import { docsTools } from "./dev-docs";
 import { artefactTools } from "./dev-artefacts";
 import { fonctionnelTools } from "./dev-fonctionnel";
+import { questionsTools } from "./dev-questions";
 import { reunionsTools } from "./dev-reunions";
 
 const params = new URLSearchParams(location.search);
@@ -1589,6 +1590,7 @@ export const devHost: MockHostOptions = {
     ...docsTools,
     ...artefactTools(designs, designPage),
     ...reunionsTools,
+    ...questionsTools,
     ...fonctionnelTools({
       issue: (n) => {
         const i = issues.find((x) => x.repo === "RemiSDV/cadence" && x.number === n);

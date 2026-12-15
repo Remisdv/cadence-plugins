@@ -555,3 +555,108 @@ export function redactionContext(repo: string, block?: string | null): Fonctionn
 export function maquetteContext(repo: string, block: string, page: string): FonctionnelContext {
   return { type: "fonctionnel", repo, block, page };
 }
+
+/* ---------- Vue d'ensemble (toutes les fonctionnalités d'un coup) ---------- */
+
+/** Avancement d'une fonctionnalité d'après ses issues liées. */
+export type FeatureProgress = "sans_issue" | "a_faire" | "en_cours" | "terminee";
+
+export const PROGRESS_META: Record<FeatureProgress, { label: string; dot: string }> = {
+  sans_issue: { label: "Sans issue", dot: "var(--color-tx3)" },
+  a_faire: { label: "À faire", dot: "var(--color-blue)" },
+  en_cours: { label: "En cours", dot: "var(--color-amber)" },
+  terminee: { label: "Terminée", dot: "var(--color-green)" },
+};
+
+export function featureProgress(x: FFeature, issues: Record<string, LinkedIssue>): FeatureProgress {
+  const known = x.issues.map((n) => issues[String(n)]).filter((i) => i !== undefined);
+  if (known.length === 0) return x.issues.length ? "a_faire" : "sans_issue";
+  const done = (i: LinkedIssue) => i.state === "closed" || i.status === "done";
+  if (known.every(done)) return "terminee";
+  return known.some((i) => done(i) || i.status === "doing" || i.status === "review")
+    ? "en_cours"
+    : "a_faire";
+}
+
+/** Rôles d'une fonctionnalité : celui de la story d'abord, puis ceux qui ont un droit. */
+export function featureRoles(x: FFeature): { id: string; access?: Access; story: boolean }[] {
+  const out: { id: string; access?: Access; story: boolean }[] = [];
+  if (x.role) out.push({ id: x.role, access: x.access[x.role], story: true });
+  for (const [id, access] of Object.entries(x.access))
+    if (id !== x.role) out.push({ id, access, story: false });
+  return out;
+}
+
+export interface OverviewFilters {
+  query: string;
+  /** Id de rôle, `""` : tous. */
+  role: string;
+  /** Priorité, `""` : toutes. */
+  priority: Priority | "";
+  /** Id de bloc, `""` : tous. */
+  block: string;
+}
+
+export const NO_OVERVIEW_FILTERS: OverviewFilters = {
+  query: "",
+  role: "",
+  priority: "",
+  block: "",
+};
+
+export interface OverviewRow {
+  block: FBlock;
+  feature: FFeature;
+  pages: string[];
+  progress: FeatureProgress;
+}
+
+/**
+ * Lignes de la vue d'ensemble, groupées par bloc (ordre du document) puis par priorité : un rôle
+ * retient les fonctionnalités dont il est l'acteur ou sur lesquelles il a un droit ; la recherche
+ * porte sur le titre, la story, les pages et le bloc.
+ */
+export function overview(
+  f: Fonctionnel,
+  issues: Record<string, LinkedIssue>,
+  filters: OverviewFilters,
+): { block: FBlock; rows: OverviewRow[] }[] {
+  const words = filters.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rank = (p: Priority) => PRIORITIES.indexOf(p);
+  return f.blocks
+    .filter((b) => !filters.block || b.id === filters.block)
+    .map((block) => ({
+      block,
+      rows: block.features
+        .filter((x) => !filters.priority || x.priority === filters.priority)
+        .filter((x) => !filters.role || featureRoles(x).some((r) => r.id === filters.role))
+        .map((feature) => ({
+          block,
+          feature,
+          pages: feature.pages.map((id) => pageName(f, id)),
+          progress: featureProgress(feature, issues),
+        }))
+        .filter((r) => {
+          if (!words.length) return true;
+          const text = [r.feature.title, storyText(f, r.feature), block.name, ...r.pages]
+            .join(" ")
+            .toLowerCase();
+          return words.every((w) => text.includes(w));
+        })
+        .sort((a, b) => rank(a.feature.priority) - rank(b.feature.priority)),
+    }))
+    .filter((g) => g.rows.length > 0);
+}
+
+/** Chiffres de l'en-tête de la vue d'ensemble. */
+export function overviewStats(f: Fonctionnel, issues: Record<string, LinkedIssue>) {
+  const features = allFeatures(f);
+  return {
+    features: features.length,
+    blocks: f.blocks.length,
+    pages: allPages(f).length,
+    must: features.filter((x) => x.priority === "must").length,
+    linked: features.filter((x) => x.issues.length > 0).length,
+    done: features.filter((x) => featureProgress(x, issues) === "terminee").length,
+  };
+}

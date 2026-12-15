@@ -346,6 +346,7 @@ export const views = {
   categories: { title: "Catégories", icon: "layers" },
   /** Réunions et comptes-rendus (fichiers Markdown du dépôt). */
   reunions: { title: "Réunions", icon: "book" },
+  questions: { title: "Questions", icon: "review" },
   /** Détail d'une issue (`{ repo, number }`), hors de la barre du plugin. */
   issue: { title: "Issue", icon: "issue" },
   roadmap: { title: "Roadmap", icon: "roadmap" },

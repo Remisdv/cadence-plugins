@@ -6,6 +6,8 @@ import {
   blockColor,
   blockStats,
   byPriority,
+  featureProgress,
+  featureRoles,
   incomingPages,
   issueProgress,
   issuesContext,
@@ -14,7 +16,10 @@ import {
   newFeature,
   newPage,
   newRole,
+  NO_OVERVIEW_FILTERS,
   nextAccess,
+  overview,
+  overviewStats,
   pageLayout,
   prepare,
   redactionContext,
@@ -191,6 +196,50 @@ describe("architecture fonctionnelle : modèle", () => {
     expect(blockColor(doc, { ...doc.blocks[0]!, color: "#123456" })).toBe("#123456");
     expect(blockColor(doc, doc.blocks[0]!)).toBe("var(--color-blue)");
     expect(blockColor(doc, doc.blocks[1]!)).toBe("var(--color-clay)");
+  });
+});
+
+describe("architecture fonctionnelle : vue d'ensemble", () => {
+  it("donne l'avancement d'une fonctionnalité d'après ses issues", () => {
+    const x = sample().blocks[0]!.features[0]!;
+    expect(featureProgress({ ...x, issues: [] }, {})).toBe("sans_issue");
+    expect(featureProgress(x, {})).toBe("a_faire");
+    expect(featureProgress(x, { "12": issue(12, "closed"), "14": issue(14, "open") })).toBe(
+      "en_cours",
+    );
+    expect(featureProgress(x, { "12": issue(12, "closed"), "14": issue(14, "closed") })).toBe(
+      "terminee",
+    );
+  });
+
+  it("liste les rôles : l'acteur de la story d'abord, puis ceux qui ont un droit", () => {
+    const x = {
+      ...sample().blocks[0]!.features[0]!,
+      access: { admin: "lecture" as const, client: "ecriture" as const },
+    };
+    expect(featureRoles(x)).toEqual([
+      { id: "client", access: "ecriture", story: true },
+      { id: "admin", access: "lecture", story: false },
+    ]);
+  });
+
+  it("filtre par rôle, priorité, bloc et texte (pages comprises)", () => {
+    const doc = sample();
+    const bo = doc.blocks[1]!;
+    bo.features = [
+      { ...newFeature(doc, "Préparer", "admin"), priority: "could", pages: ["suivi-bo"] },
+    ];
+    const ids = (f: Parameters<typeof overview>[2]) =>
+      overview(doc, {}, f).flatMap((g) => g.rows.map((r) => r.feature.title));
+    expect(ids(NO_OVERVIEW_FILTERS)).toEqual(["Suivre une commande", "Préparer"]);
+    expect(ids({ ...NO_OVERVIEW_FILTERS, role: "admin" })).toEqual(["Préparer"]);
+    expect(ids({ ...NO_OVERVIEW_FILTERS, priority: "must" })).toEqual(["Suivre une commande"]);
+    expect(ids({ ...NO_OVERVIEW_FILTERS, block: bo.id })).toEqual(["Préparer"]);
+    expect(ids({ ...NO_OVERVIEW_FILTERS, query: "mes commandes" })).toEqual([
+      "Suivre une commande",
+    ]);
+    expect(overview(doc, {}, NO_OVERVIEW_FILTERS)[0]!.rows[0]!.pages).toEqual(["Mes commandes"]);
+    expect(overviewStats(doc, {})).toMatchObject({ features: 2, must: 1, linked: 1, done: 0 });
   });
 });
 
