@@ -113,9 +113,17 @@ blocs » garde la carte de grands blocs (espace client, back-office, API, stocka
 chaque bloc, les fonctionnalités en user stories priorisées (MoSCoW) avec leurs critères
 d'acceptation, les pages et leur navigation par rôle, la matrice des droits et les données. Une
 page peut recevoir sa maquette HTML cliquable, générée par l'IA et rangée dans les Artefacts ;
-« Proposer les issues avec l'IA » transforme les fonctionnalités en issues estimées et en jalons,
-après votre accord, et garde le lien entre chaque issue et sa fonctionnalité. Tout est enregistré
-dans le dépôt (`architecture/fonctionnel.json` et `FONCTIONNEL.md`, lisible sur GitHub).
+chaque fonctionnalité montre les éléments de son **backlog**. Tout est enregistré dans le dépôt
+(`architecture/fonctionnel.json` et `FONCTIONNEL.md`, lisible sur GitHub).
+
+La vue **Backlog** se place entre les fonctionnalités et les issues : chaque fonctionnalité s'y
+détaille en exigences précises (« Un admin doit avoir accès à la page Clients »), avec rôle,
+priorité et critères, puis chaque élément se découpe en issues (« Création du rôle admin »,
+« Contrôle d'accès à la page »). On peut tout faire à la main, un élément à la fois — y compris
+« Créer une issue » préremplie et liée d'office — ou demander à l'IA de rédiger le backlog,
+d'affiner des éléments ou de les découper en issues estimées, après votre accord. L'état d'un
+élément se choisit (« À affiner », « Prêt »), puis se déduit de ses issues (découpé, en cours,
+fait). Il est enregistré dans `architecture/backlog.json` et `BACKLOG.md`.
 
 La vue **Architecture technique** est un canvas : on y pose des cartes de services avec le logo de leur
 techno (plus de 600 technos de dev et de data, embarquées), des zones (« Serveur OVH », « Cluster
@@ -207,7 +215,8 @@ tâche précise :
 | **Planifier avec l'IA**                                                                     | Planning                     | construit le Gantt                                                                                                     |
 | **Rédiger avec l'IA**, **Compte-rendu depuis des notes**                                    | Réunions                     | tire notes, décisions et actions de notes brutes, enregistre après accord                                              |
 | **Répondre avec l'IA**, **Faire le point avec l'IA**                                        | Questions                    | cherche les réponses dans le projet, propose réponses ou hypothèses sourcées, enregistre après accord                  |
-| **Rédiger avec l'IA**, **Proposer les issues avec l'IA**, **Générer la maquette avec l'IA** | Architecture fonctionnelle   | complète blocs, user stories, pages et droits ; propose issues, estimations et jalons ; dessine la maquette d'une page |
+| **Rédiger avec l'IA**, **Rédiger le backlog avec l'IA**, **Générer la maquette avec l'IA** | Architecture fonctionnelle   | complète blocs, user stories, pages et droits ; détaille les fonctionnalités en éléments du backlog ; dessine la maquette d'une page |
+| **Rédiger avec l'IA**, **Affiner**, **Découper en issues**                                  | Backlog                      | propose les éléments d'une fonctionnalité ; précise critères et cas limites ; propose issues, estimations et jalons, crée et lie après accord |
 | **Adapter le code à l'architecture**                                                        | Architecture technique       | range le code selon l'arborescence cible et corrige les règles enfreintes                                              |
 | **Schémas depuis le code**                                                                  | Architecture technique       | remplit routes, tables, classes, écrans et scénarios depuis le code, et marque les écarts avec le plan                   |
 | **Créer des issues depuis cet artefact**, **Créer un design**, **Importer**                 | Artefacts                    | découpe un design ou une étude en issues, commande un design à l'IA, ou récupère un artefact claude.ai                 |

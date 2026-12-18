@@ -43,7 +43,7 @@ import {
   featuresOfPage,
   incomingPages,
   issueProgress,
-  issuesContext,
+  featuresContext,
   maquetteContext,
   newFeature,
   newPage,
@@ -72,6 +72,7 @@ import {
   type LinkedIssue,
   type TechService,
 } from "../../fonctionnel";
+import { BacklogCount, FeatureBacklogSection, useFeatureBacklog } from "./FeatureBacklog";
 import { issueStatuses } from "../../domain";
 import { EmptyCard, SegmentedTabs } from "../../components";
 import { RulesArea } from "../archi/Inspector";
@@ -201,7 +202,7 @@ export function Bloc({
             onChange(removeFeature(doc, x.id));
             setSelected(null);
           }}
-          onAskIssues={() => ai("fonctionnel-vers-issues", issuesContext(repo, b.id, [x.id]))}
+          onAskIssues={() => ai("rediger-backlog", featuresContext(repo, b.id, [x.id]))}
           onOpenIssue={(n) =>
             void cadence.navigate("issue", { repo, number: String(n), from: "fonctionnel" })
           }
@@ -434,7 +435,8 @@ function FeatureCard({
   selected: boolean;
   onClick: () => void;
 }) {
-  const progress = issueProgress(x.issues, issues);
+  const backlog = useFeatureBacklog();
+  const progress = issueProgress([...new Set([...x.issues, ...backlog.issuesOf(x.id)])], issues);
   const story = storyText(doc, x);
   return (
     <button
@@ -459,6 +461,7 @@ function FeatureCard({
           </span>
         )}
         <span className="grow" />
+        <BacklogCount feature={x.id} />
         {progress.total > 0 ? (
           <span className="flex items-center gap-1 text-caption text-tx2">
             <StatusDot tone={progress.done === progress.total ? "green" : "clay"} />
@@ -493,13 +496,6 @@ export function FeatureEditor({
   onAskIssues: () => void;
   onOpenIssue: (n: number) => void;
 }) {
-  const [issueText, setIssueText] = useState("");
-  const addIssue = () => {
-    const n = Number(issueText.trim().replace(/^#/, ""));
-    if (!Number.isInteger(n) || n <= 0) return;
-    if (!x.issues.includes(n)) onChange({ ...x, issues: [...x.issues, n].sort((p, q) => p - q) });
-    setIssueText("");
-  };
   return (
     <Panel title="Fonctionnalité" icon="check">
       <Field label="Titre" htmlFor="fx-title">
@@ -608,62 +604,39 @@ export function FeatureEditor({
           </div>
         ))}
       </div>
-      <div className="flex flex-col gap-1.5">
-        <Sub>Issues liées</Sub>
-        {x.issues.map((n) => {
-          const i = issues[String(n)];
-          return (
-            <div key={n} className="flex items-center gap-2">
-              <button
-                type="button"
-                className="flex min-w-0 grow items-center gap-1.5 text-left text-body-sm text-tx2 hover:text-tx"
-                onClick={() => onOpenIssue(n)}
-              >
-                <StatusDot tone={i ? issueStatuses[i.status].dot : "neutral"} />
-                <span className="mono text-tx3">#{n}</span>
-                <span className="truncate">{i?.title ?? "issue introuvable"}</span>
-              </button>
-              <Button
-                size="xs"
-                variant="quiet"
-                icon="close"
-                iconOnly
-                aria-label={`Détacher #${n}`}
-                onClick={() => onChange({ ...x, issues: x.issues.filter((m) => m !== n) })}
-              />
-            </div>
-          );
-        })}
-        <div className="flex gap-1.5">
-          <Input
-            size="sm"
-            className="w-[110px]"
-            placeholder="#42"
-            aria-label="Numéro d'issue à lier"
-            value={issueText}
-            onChange={(e) => setIssueText(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && addIssue()}
-          />
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="link"
-            onClick={addIssue}
-            disabled={!issueText.trim()}
-          >
-            Lier
-          </Button>
+      <FeatureBacklogSection feature={x.id} canAsk={canAsk} onAsk={onAskIssues} />
+      {x.issues.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <Sub>Issues liées directement</Sub>
+          {x.issues.map((n) => {
+            const i = issues[String(n)];
+            return (
+              <div key={n} className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="flex min-w-0 grow items-center gap-1.5 text-left text-body-sm text-tx2 hover:text-tx"
+                  onClick={() => onOpenIssue(n)}
+                >
+                  <StatusDot tone={i ? issueStatuses[i.status].dot : "neutral"} />
+                  <span className="mono text-tx3">#{n}</span>
+                  <span className="truncate">{i?.title ?? "issue introuvable"}</span>
+                </button>
+                <Button
+                  size="xs"
+                  variant="quiet"
+                  icon="close"
+                  iconOnly
+                  aria-label={`Détacher #${n}`}
+                  onClick={() => onChange({ ...x, issues: x.issues.filter((m) => m !== n) })}
+                />
+              </div>
+            );
+          })}
+          <p className="text-caption leading-[1.5] text-tx3">
+            Liées avant le backlog ; les nouvelles issues se rattachent aux éléments du backlog.
+          </p>
         </div>
-        <Button
-          size="sm"
-          icon="sparkle"
-          disabled={!canAsk}
-          title={canAsk ? undefined : "Enregistrez d'abord vos modifications"}
-          onClick={onAskIssues}
-        >
-          Proposer ses issues avec l'IA
-        </Button>
-      </div>
+      )}
       <span className="mono text-caption text-tx3">{x.id}</span>
       <DeleteButton label="Supprimer la fonctionnalité" onConfirm={onRemove} />
     </Panel>

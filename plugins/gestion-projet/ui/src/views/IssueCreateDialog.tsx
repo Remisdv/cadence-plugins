@@ -43,6 +43,9 @@ export function IssueCreateDialog({
   domains,
   initialCategory,
   initialAssignees = [],
+  initialTitle = "",
+  initialBody = "",
+  title: dialogTitle = "Nouvelle issue",
   onClose,
   onCreated,
 }: {
@@ -54,6 +57,11 @@ export function IssueCreateDialog({
   initialCategory?: string | null;
   /** Assignés préremplis (groupe d'une personne, filtre « Assigné à », « Mes issues »). */
   initialAssignees?: string[];
+  /** Titre et description préremplis (découpage d'un élément du backlog). */
+  initialTitle?: string;
+  initialBody?: string;
+  /** Titre de la boîte. */
+  title?: string;
   onClose: () => void;
   onCreated: (issue: Issue) => void;
 }) {
@@ -71,8 +79,8 @@ export function IssueCreateDialog({
   };
   const [form, setForm] = useState<IssueForm>({
     repo: initialRepo ?? (repos.length === 1 ? repos[0]! : ""),
-    title: "",
-    body: "",
+    title: initialTitle,
+    body: initialBody,
     type: "feat",
     points: null,
     priority: null,
@@ -133,7 +141,7 @@ export function IssueCreateDialog({
           void submit();
         }}
       >
-        <DialogHeader title="Nouvelle issue" icon="issue" meta={form.repo || undefined} />
+        <DialogHeader title={dialogTitle} icon="issue" meta={form.repo || undefined} />
         <DialogBody className="flex max-h-[calc(100vh-200px)] flex-col gap-4 overflow-y-auto">
           {!initialRepo && repos.length > 1 && (
             <Field label="Dépôt" htmlFor={ids.repo} required>

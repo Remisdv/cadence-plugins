@@ -95,7 +95,7 @@ uniques dans **tout** le document (préfixe court du bloc : `ec-`, `bo-`) ; `pri
    parce que le document a changé, relis, réapplique tes changements et redemande l'accord s'ils
    diffèrent ; s'il refuse une donnée (rôle inconnu, page absente), corrige et réessaie.
 7. **Compte rendu** : ce qui a été enregistré, les questions ouvertes, et la suite possible :
-   « Générer la maquette avec l'IA » sur une page, « Proposer les issues avec l'IA ».
+   « Générer la maquette avec l'IA » sur une page, « Rédiger le backlog avec l'IA ».
 
 ## Questions en suspens
 

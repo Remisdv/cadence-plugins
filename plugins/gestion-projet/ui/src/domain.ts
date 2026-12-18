@@ -369,6 +369,8 @@ export const views = {
   documents: { title: "Documents", icon: "folder" },
   /** Architecture fonctionnelle (blocs, rôles, pages, fonctionnalités, données, flux). */
   fonctionnel: { title: "Architecture fonctionnelle", icon: "pen" },
+  /** Backlog : éléments (user stories précises) entre fonctionnalités et issues. */
+  backlog: { title: "Backlog", icon: "file" },
   architecture: { title: "Architecture technique", icon: "folder" },
   /** Artefacts (études, docs, designs) ; identifiant historique `designs`. */
   designs: { title: "Artefacts", icon: "layers" },

@@ -3,8 +3,10 @@
  * commande en ligne d'un grossiste (espace client, back-office, API, stockage, ingestion), quatre
  * rôles, des pages, des fonctionnalités MoSCoW liées à des issues du dépôt simulé, des entités et
  * des flux. `?view=fonctionnel` ouvre la page ; `&vide` (ou l'autre dépôt) : pas encore de document
- * (état vide).
+ * (état vide). Backlog simulé (`?view=backlog`) : éléments de quelques fonctionnalités, dont un
+ * découpé en issues, et un élément libre.
  */
+import type { Backlog, BacklogItem } from "./backlog";
 import type { Fonctionnel, FFeature, LinkedIssue, TechService } from "./fonctionnel";
 
 const REPO = "RemiSDV/cadence";
@@ -439,6 +441,71 @@ function seed(): Fonctionnel {
   };
 }
 
+const item = (
+  id: string,
+  title: string,
+  feature: string | null,
+  more: Partial<BacklogItem> = {},
+): BacklogItem => ({
+  id,
+  title,
+  feature,
+  role: null,
+  details: "",
+  criteria: [],
+  priority: "should",
+  state: "a-affiner",
+  issues: [],
+  ...more,
+});
+
+function seedBacklog(): Backlog {
+  return {
+    version: 1,
+    items: [
+      item("bl-admin-acces-clients", "Un admin doit avoir accès à la page Clients", "bo-comptes", {
+        role: "admin",
+        priority: "must",
+        state: "pret",
+        details: "Les commerciaux la voient en lecture seule ; les autres rôles n'y ont pas accès.",
+        criteria: [
+          "Un admin voit le menu « Clients »",
+          "Un commercial voit la page sans bouton de modification",
+          "Un client ou un opérateur reçoit une erreur 403",
+        ],
+      }),
+      item("bl-suspendre-compte", "Un admin peut suspendre un compte client", "bo-comptes", {
+        role: "admin",
+        criteria: ["Le client suspendu ne peut plus se connecter"],
+      }),
+      item(
+        "bl-bon-preparation",
+        "L'opérateur imprime le bon de préparation d'une commande",
+        "bo-preparer",
+        {
+          role: "operateur",
+          priority: "must",
+          state: "pret",
+          issues: [156, 157],
+        },
+      ),
+      item(
+        "bl-suivi-statut",
+        "Le client voit le statut et la date de livraison de sa commande",
+        "ec-suivre",
+        {
+          role: "client",
+          priority: "must",
+          issues: [149],
+        },
+      ),
+      item("bl-journal-acces", "Journaliser les accès refusés", null, {
+        details: "Socle : utile à toutes les pages protégées.",
+      }),
+    ],
+  };
+}
+
 export function fonctionnelTools(deps: {
   issue: (n: number) => LinkedIssue | null;
   services: () => TechService[];
@@ -470,7 +537,65 @@ export function fonctionnelTools(deps: {
       services: mine ? deps.services() : [],
     };
   };
+  let backlog: Backlog | null = new URLSearchParams(location.search).has("vide")
+    ? null
+    : seedBacklog();
+  let backlogVersion = 1;
+  const backlogSha = () => backlogVersion.toString(16).padStart(40, "e");
+  const backlogResponse = (repo: unknown) => {
+    const mine = repo === REPO;
+    const b = mine ? backlog : null;
+    const out: Record<string, LinkedIssue> = {};
+    for (const n of b?.items.flatMap((x) => x.issues ?? []) ?? []) {
+      const i = deps.issue(n);
+      if (i) out[String(n)] = i;
+    }
+    const by: Record<string, number> = {};
+    for (const x of b?.items ?? []) if (x.feature) by[x.feature] = (by[x.feature] ?? 0) + 1;
+    const f = mine ? doc : null;
+    return {
+      repo,
+      branch: "main",
+      path: "architecture/backlog.json",
+      url: `https://github.com/${String(repo)}/blob/main/architecture/BACKLOG.md`,
+      exists: b !== null,
+      sha: b ? backlogSha() : null,
+      backlog: b ?? { version: 1, items: [] },
+      issues: out,
+      by_feature: by,
+      features:
+        f?.blocks.flatMap((bl) =>
+          bl.features.map((x) => ({
+            ...x,
+            block: bl.id,
+            block_name: bl.name,
+          })),
+        ) ?? [],
+      roles: f?.roles.map((r) => ({ id: r.id, name: r.name })) ?? [],
+    };
+  };
   return {
+    backlog_get: ({ repo }: Args) => backlogResponse(repo),
+    backlog_save: ({ repo, sha: given, backlog: next }: Args) => {
+      if (repo !== REPO) throw new Error("Dépôt de démonstration en lecture seule.");
+      if (backlog && given !== backlogSha())
+        throw new Error(
+          "Le backlog a été modifié entre-temps (par un coéquipier ou une IA) : relisez-le avec backlog_get, refaites vos changements sur cette version, puis enregistrez avec son sha.",
+        );
+      const created = backlog === null;
+      backlog = structuredClone(next as Backlog);
+      backlogVersion++;
+      return { repo, branch: "main", sha: backlogSha(), created, backlog };
+    },
+    backlog_link: ({ repo, item: id, add_issues, remove_issues }: Args) => {
+      const x = backlog?.items.find((i) => i.id === id);
+      if (!x) throw new Error(`Élément introuvable : « ${String(id)} ».`);
+      x.issues = [...new Set([...(x.issues ?? []), ...((add_issues as number[]) ?? [])])]
+        .filter((n) => !((remove_issues as number[]) ?? []).includes(n))
+        .sort((p, q) => p - q);
+      backlogVersion++;
+      return { repo, sha: backlogSha(), item: x };
+    },
     fonctionnel_get: ({ repo }: Args) => response(repo),
     fonctionnel_save: ({ repo, sha: given, fonctionnel }: Args) => {
       if (repo !== REPO) throw new Error("Dépôt de démonstration en lecture seule.");

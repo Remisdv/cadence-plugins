@@ -600,8 +600,8 @@ export type FonctionnelContext = {
   features?: string[];
 };
 
-/** `fonctionnel-vers-issues` : tout le document, un bloc, ou des fonctionnalités choisies. */
-export function issuesContext(
+/** `rediger-backlog` : tout le document, un bloc, ou des fonctionnalités choisies. */
+export function featuresContext(
   repo: string,
   block?: string | null,
   features?: readonly string[],
@@ -636,9 +636,18 @@ export const PROGRESS_META: Record<FeatureProgress, { label: string; dot: string
   terminee: { label: "Terminée", dot: "var(--color-green)" },
 };
 
-export function featureProgress(x: FFeature, issues: Record<string, LinkedIssue>): FeatureProgress {
-  const known = x.issues.map((n) => issues[String(n)]).filter((i) => i !== undefined);
-  if (known.length === 0) return x.issues.length ? "a_faire" : "sans_issue";
+/**
+ * Avancement d'une fonctionnalité d'après ses issues : celles liées directement et `extra`, celles
+ * des éléments de son backlog.
+ */
+export function featureProgress(
+  x: FFeature,
+  issues: Record<string, LinkedIssue>,
+  extra: readonly number[] = [],
+): FeatureProgress {
+  const numbers = [...new Set([...x.issues, ...extra])];
+  const known = numbers.map((n) => issues[String(n)]).filter((i) => i !== undefined);
+  if (known.length === 0) return numbers.length ? "a_faire" : "sans_issue";
   const done = (i: LinkedIssue) => i.state === "closed" || i.status === "done";
   if (known.every(done)) return "terminee";
   return known.some((i) => done(i) || i.status === "doing" || i.status === "review")
@@ -703,6 +712,8 @@ export function overview(
   f: Fonctionnel,
   issues: Record<string, LinkedIssue>,
   filters: OverviewFilters,
+  /** Issues des éléments du backlog d'une fonctionnalité. */
+  extraIssues: (feature: string) => readonly number[] = () => [],
 ): OverviewGroup[] {
   const words = filters.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const rank = (p: Priority) => PRIORITIES.indexOf(p);
@@ -719,7 +730,7 @@ export function overview(
           block,
           feature,
           pages: feature.pages.map((id) => pageName(f, id)),
-          progress: featureProgress(feature, issues),
+          progress: featureProgress(feature, issues, extraIssues(feature.id)),
         }))
         .filter((r) => {
           if (!words.length) return true;
