@@ -5,7 +5,16 @@
  * fond, elles créent une carte ; sur une carte, elles s'ajoutent à ses technos secondaires.
  * L'architecture du brouillon fait foi ; les positions s'y écrivent en fin de glissement.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import {
   Background,
   BackgroundVariant,
@@ -28,7 +37,15 @@ import {
 import "@xyflow/react/dist/style.css";
 import { Button, Icon, cn } from "@cadence/ui";
 import type { ArchiNote, ArchiService, ArchiZone, Architecture } from "../../domain";
-import { CARD_H, CARD_W, kindMeta, kindOf } from "../../archi";
+import { CARD_H, CARD_W, edgeAnchors, kindMeta, kindOf, type Box } from "../../archi";
+import {
+  SegmentIndex,
+  orthoPoints,
+  routeOf,
+  routeOrtho,
+  type LinkRoute,
+  type Point,
+} from "../../archiRoute";
 import {
   STATUS_META,
   asyncKind,
@@ -43,7 +60,13 @@ import {
   type Wire,
 } from "../../archiSchemas";
 import type { Catalog } from "../../technos";
-import { badgesOf, edgeTypes, type LinkEdgeData, type WireEdgeData } from "./edges";
+import {
+  ObstaclesContext,
+  badgesOf,
+  edgeTypes,
+  type LinkEdgeData,
+  type WireEdgeData,
+} from "./edges";
 import { SchemaCard, cardShows, cardWidth, useSchemaUi, type Layers } from "./SchemaCard";
 import { TechnoLogo } from "./TechnoLogo";
 
@@ -310,6 +333,73 @@ export function Canvas({
   const [nodes, setNodes] = useState<Node[]>(() => build(architecture, []));
   useEffect(() => setNodes((prev) => build(architecture, prev)), [architecture, build]);
 
+  // Cartes et notes telles qu'affichées (taille mesurée) : obstacles des liens automatiques.
+  // Clé texte : la sélection d'un nœud ne relance pas le routage, un déplacement si.
+  const geometryKey = nodes
+    .filter((n) => n.type !== "zone")
+    .map((n) => {
+      const fallbackW = n.type === "note" ? 200 : widthOf((n.data as CardData).service);
+      const w = Math.round(n.measured?.width ?? fallbackW);
+      const h = Math.round(n.measured?.height ?? CARD_H);
+      return `${n.id}:${Math.round(n.position.x)}:${Math.round(n.position.y)}:${w}:${h}`;
+    })
+    .join("|");
+  // Différé : pendant un glissement, le routage suit sans ralentir le déplacement.
+  const deferredKey = useDeferredValue(geometryKey);
+  const boxes = useMemo(() => {
+    const out = new Map<string, Box>();
+    for (const part of deferredKey ? deferredKey.split("|") : []) {
+      const [id, x, y, w, h] = part.split(":");
+      out.set(id!, { x: Number(x), y: Number(y), w: Number(w), h: Number(h) });
+    }
+    return out;
+  }, [deferredKey]);
+  const obstacles = useMemo(() => [...boxes.values()], [boxes]);
+  /** Tracés automatiques, lien par lien : chacun évite les tronçons des précédents. */
+  const autoRoutes = useMemo(() => {
+    const out = new Map<number, Point[]>();
+    const used = new SegmentIndex();
+    architecture.links.forEach((l, i) => {
+      if (routeOf(l) !== "auto") return;
+      const a = boxes.get(l.from);
+      const b = boxes.get(l.to);
+      if (!a || !b || l.from === l.to) return;
+      const { from, to } = edgeAnchors(a, b);
+      const pts = routeOrtho(from, to, obstacles, used) ?? orthoPoints(from, [], to);
+      used.add(pts);
+      out.set(i, pts);
+    });
+    return out;
+  }, [architecture.links, boxes, obstacles]);
+
+  const setWaypoints = useCallback(
+    (index: number, waypoints: Point[], route: LinkRoute) => {
+      const a = latest.current;
+      onChange({
+        ...a,
+        links: a.links.map((l, i) =>
+          i === index
+            ? {
+                ...l,
+                route,
+                waypoints: waypoints.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })),
+              }
+            : l,
+        ),
+      });
+    },
+    [onChange],
+  );
+  /** Tous les liens repassent en tracé automatique (points de passage effacés). */
+  const autoAll = () => {
+    const a = latest.current;
+    onChange({
+      ...a,
+      links: a.links.map(({ route: _r, waypoints: _w, ...l }) => l),
+    });
+  };
+  const manualLinks = architecture.links.filter((l) => routeOf(l) !== "auto").length;
+
   const edges = useMemo<Edge[]>(() => {
     const byId = new Map(architecture.services.map((s) => [s.id, s]));
     const focus = ui?.focus;
@@ -361,6 +451,11 @@ export function Canvas({
             steps: badgesOf(steps.filter((s) => s.link === i && !s.wire)),
             gap: l.status ? STATUS_META[l.status].short : null,
             onHover: (on: boolean) => onHoverLink?.(on ? i : null),
+            route: routeOf(l),
+            waypoints: l.waypoints ?? [],
+            auto: autoRoutes.get(i) ?? null,
+            onWaypoints: (points: Point[], route: LinkRoute) => setWaypoints(i, points, route),
+            onSelect: () => onSelect({ kind: "link", index: i }),
           } satisfies LinkEdgeData,
         },
       ];
@@ -393,7 +488,19 @@ export function Canvas({
       };
     });
     return [...links, ...wireEdges];
-  }, [architecture, selection, ui?.focus, layers, wires, steps, widthOf, onHoverLink]);
+  }, [
+    architecture,
+    selection,
+    ui?.focus,
+    layers,
+    wires,
+    steps,
+    widthOf,
+    onHoverLink,
+    autoRoutes,
+    setWaypoints,
+    onSelect,
+  ]);
 
   // Glissement d'une zone : ses cartes et notes suivent.
   const carried = useRef<{
@@ -424,6 +531,12 @@ export function Canvas({
 
   const onEdgesChange = useCallback(
     (changes: EdgeChange[]) => {
+      // Liens contrôlés : la sélection d'un lien (clic) passe par ici.
+      const picked = changes.find((c) => c.type === "select" && c.selected && c.id.startsWith("l"));
+      if (picked && picked.type === "select") {
+        onSelect({ kind: "link", index: Number(picked.id.slice(1)) });
+        return;
+      }
       const removed = changes.filter((c) => c.type === "remove").map((c) => Number(c.id.slice(1)));
       if (removed.length) {
         const a = latest.current;
@@ -540,46 +653,50 @@ export function Canvas({
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
-        onNodeDragStart={onNodeDragStart}
-        onNodeDrag={onNodeDrag}
-        onNodeDragStop={onNodeDragStop}
-        onSelectionChange={onSelectionChange}
-        onPaneClick={() => onSelect(null)}
-        onNodeDoubleClick={(_, n) => n.type === "card" && onEnter(n.id)}
-        connectionMode={ConnectionMode.Loose}
-        deleteKeyCode={["Delete", "Backspace"]}
-        elevateNodesOnSelect={false}
-        minZoom={0.2}
-        maxZoom={2}
-        fitView
-        fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
-        proOptions={{ hideAttribution: true }}
-        defaultEdgeOptions={{ type: "default" }}
-      >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} />
-        <MiniMap
-          pannable
-          zoomable
-          ariaLabel="Vue d'ensemble du schéma"
-          nodeColor={(n) =>
-            n.type === "zone"
-              ? "transparent"
-              : n.type === "note"
-                ? "var(--color-amber)"
-                : ((n.data as CardData).service.color ??
-                  kindMeta[kindOf((n.data as CardData).service.kind)].color)
-          }
-          nodeStrokeColor={(n) => (n.type === "zone" ? "var(--color-tx3)" : "transparent")}
-        />
-      </ReactFlow>
+      <ObstaclesContext.Provider value={obstacles}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onNodeDragStart={onNodeDragStart}
+          onNodeDrag={onNodeDrag}
+          onNodeDragStop={onNodeDragStop}
+          onSelectionChange={onSelectionChange}
+          onPaneClick={() => onSelect(null)}
+          onNodeDoubleClick={(_, n) => n.type === "card" && onEnter(n.id)}
+          // Double-clic sur un lien : point de passage (pas de zoom).
+          zoomOnDoubleClick={false}
+          connectionMode={ConnectionMode.Loose}
+          deleteKeyCode={["Delete", "Backspace"]}
+          elevateNodesOnSelect={false}
+          minZoom={0.2}
+          maxZoom={2}
+          fitView
+          fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
+          proOptions={{ hideAttribution: true }}
+          defaultEdgeOptions={{ type: "default" }}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} />
+          <MiniMap
+            pannable
+            zoomable
+            ariaLabel="Vue d'ensemble du schéma"
+            nodeColor={(n) =>
+              n.type === "zone"
+                ? "transparent"
+                : n.type === "note"
+                  ? "var(--color-amber)"
+                  : ((n.data as CardData).service.color ??
+                    kindMeta[kindOf((n.data as CardData).service.kind)].color)
+            }
+            nodeStrokeColor={(n) => (n.type === "zone" ? "var(--color-tx3)" : "transparent")}
+          />
+        </ReactFlow>
+      </ObstaclesContext.Provider>
       <div className="absolute bottom-3 left-3 z-10 flex gap-1 rounded-control border border-line bg-panel p-1 shadow-sm">
         <Button
           size="sm"
@@ -606,6 +723,17 @@ export function Canvas({
         >
           Tout voir
         </Button>
+        {manualLinks > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="link"
+            title="Effacer les points de passage : tous les liens contournent les cartes d'eux-mêmes"
+            onClick={autoAll}
+          >
+            Liens auto ({manualLinks})
+          </Button>
+        )}
       </div>
     </div>
   );

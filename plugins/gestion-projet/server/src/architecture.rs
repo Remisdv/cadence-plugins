@@ -334,7 +334,28 @@ pub struct Link {
     pub deps: Vec<Dep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
+    /// Tracé sur le canvas : `auto` (par défaut : angles droits qui contournent les cartes et
+    /// évitent les autres liens), `angles` (angles droits par les points de passage), `courbe`
+    /// ou `droit`. Laisser absent sauf demande de l'utilisateur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    /// Points de passage posés à la main (coordonnées du canvas), dans l'ordre du lien. À garder
+    /// tels quels quand on réenregistre l'architecture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waypoints: Vec<Point>,
 }
+
+/// Point du canvas.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Tracés de lien reconnus.
+pub const LINK_ROUTES: [&str; 4] = ["auto", "angles", "courbe", "droit"];
+/// Points de passage au plus, par lien.
+const MAX_WAYPOINTS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Zone {
@@ -515,6 +536,31 @@ pub fn validate(a: &Architecture) -> Result<()> {
             );
         }
         check_status(&format!("lien {} → {}", link.from, link.to), &link.status)?;
+        if let Some(r) = &link.route
+            && !LINK_ROUTES.contains(&r.as_str())
+        {
+            bail!(
+                "Lien {} → {} : tracé inconnu « {r} » (attendu : {}).",
+                link.from,
+                link.to,
+                LINK_ROUTES.join(", ")
+            );
+        }
+        if link.waypoints.len() > MAX_WAYPOINTS {
+            bail!(
+                "Lien {} → {} : {} points de passage (au plus {MAX_WAYPOINTS}).",
+                link.from,
+                link.to,
+                link.waypoints.len()
+            );
+        }
+        if link
+            .waypoints
+            .iter()
+            .any(|p| !p.x.is_finite() || !p.y.is_finite())
+        {
+            bail!("Lien {} → {} : point de passage invalide.", link.from, link.to);
+        }
         let groups_of = |id: &str| -> HashSet<String> {
             a.services
                 .iter()
@@ -1885,6 +1931,24 @@ mod tests {
     }
 
     #[test]
+    fn keeps_link_route_and_waypoints() {
+        let mut a = with_schemas();
+        a.links[0].route = Some("angles".into());
+        a.links[0].waypoints = vec![Point { x: 120.0, y: -40.0 }, Point { x: 120.0, y: 300.0 }];
+        validate(&a).unwrap();
+        let json = serde_json::to_string(&a).unwrap();
+        assert!(json.contains(r#""route":"angles""#), "{json}");
+        let back: Architecture = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.links[0].waypoints, a.links[0].waypoints);
+        // Sans tracé ni point : rien d'écrit (le format reste celui d'avant).
+        let plain = serde_json::to_string(&a.links[1]).unwrap();
+        assert!(
+            !plain.contains("route") && !plain.contains("waypoints"),
+            "{plain}"
+        );
+    }
+
+    #[test]
     fn validates_schemas() {
         let a = with_schemas();
         validate(&a).unwrap();
@@ -1918,6 +1982,11 @@ mod tests {
             "Écart inconnu",
         );
         bad(&|b| b.links[0].kind = Some("ftp".into()), "nature inconnue");
+        bad(&|b| b.links[0].route = Some("zigzag".into()), "tracé inconnu");
+        bad(
+            &|b| b.links[0].waypoints = vec![Point { x: f64::NAN, y: 0.0 }],
+            "point de passage invalide",
+        );
         bad(&|b| b.links[1].deps[0].to = "rien".into(), "groupe inconnu");
         bad(
             &|b| b.sequences[0].steps[1].to_group = "rien".into(),

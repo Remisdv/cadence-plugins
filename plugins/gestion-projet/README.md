@@ -73,6 +73,9 @@ et la première version. Ensuite, Cadence enchaîne seul : chaque sprint est une
 GitHub) avec sa branche `release/x.y.z`, et se remplit dans l'ordre de la roadmap et des
 priorités. Le sprint **0.6.0 « Listes et membres »** du projet montre l'avancement, le reste à faire,
 le rythme réel et le retard, avec le kanban, le burndown et les conversations de l'IA de ce sprint.
+Le kanban se modifie sur place : on glisse une carte d'une colonne à l'autre (ou on choisit son état
+sur la carte), on l'estime, on l'attribue ; la fiche d'une issue modifie titre, description,
+version, type, priorité et catégorie, et reçoit des commentaires.
 
 <img src="../../docs/captures/gestion-projet-sprint.png" alt="Sprint en cours 0.6.0" width="840">
 
@@ -116,7 +119,9 @@ dans le dépôt (`architecture/fonctionnel.json` et `FONCTIONNEL.md`, lisible su
 
 La vue **Architecture technique** est un canvas : on y pose des cartes de services avec le logo de leur
 techno (plus de 600 technos de dev et de data, embarquées), des zones (« Serveur OVH », « Cluster
-Kubernetes ») et des notes, puis on les relie librement (REST, WebSocket, SQL…). En entrant dans une
+Kubernetes ») et des notes, puis on les relie librement (REST, WebSocket, SQL…). Les liens se tracent
+à angles droits en contournant les cartes ; pour les guider, on pose des points de passage sur un
+lien sélectionné (glisser un « + », double-clic pour retirer), en angles droits, courbe ou droit. En entrant dans une
 carte, on voit sa **micro-architecture** : l'arborescence cible du service (où vont les
 controllers, les DTO, les entités…), préremplie par un modèle selon la techno et comparée au
 dossier réel du dépôt (dossiers manquants et hors plan signalés). L'architecture est enregistrée

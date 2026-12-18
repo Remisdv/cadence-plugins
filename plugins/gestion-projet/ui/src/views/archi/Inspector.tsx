@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button, Field, Icon, Input, Select, Textarea } from "@cadence/ui";
 import type { ArchiService, Architecture } from "../../domain";
 import { kindMeta, kindOf, lines, serviceKinds } from "../../archi";
+import { linkRoutes, routeOf, type LinkRoute } from "../../archiRoute";
 import { searchTechnos, type Catalog } from "../../technos";
 import type { Selection } from "./Canvas";
 import { GroupsSection, LinkSchemaFields, SchemaProps } from "./SchemaInspector";
@@ -95,6 +96,18 @@ export function Inspector({
               autoFocus
             />
           </Field>
+          <LinkRouteField
+            route={routeOf(l)}
+            waypoints={l.waypoints?.length ?? 0}
+            onRoute={(route) =>
+              set(
+                route === "auto"
+                  ? (({ route: _r, waypoints: _w, ...rest }) => rest)(l)
+                  : { ...l, route },
+              )
+            }
+            onClear={() => set({ ...l, waypoints: [] })}
+          />
           <LinkSchemaFields architecture={a} index={selection.index} onChange={onChange} />
           <div className="flex gap-2">
             <Button size="sm" variant="ghost" onClick={() => set({ ...l, from: l.to, to: l.from })}>
@@ -185,6 +198,11 @@ export function Inspector({
       <ul className="flex list-disc flex-col gap-1 pl-4 text-caption leading-[1.5] text-tx3">
         <li>Glissez des technos depuis le catalogue ; sur une carte, elles rejoignent sa stack.</li>
         <li>Reliez deux cartes en tirant d'un point d'accroche (au survol) à l'autre carte.</li>
+        <li>
+          Les liens contournent les cartes d'eux-mêmes. Pour les guider, sélectionnez-en un :
+          glissez un « + » pour poser un point de passage, glissez un point pour le déplacer,
+          double-clic pour le retirer (ou double-clic sur le lien pour en ajouter un).
+        </li>
         <li>Double-clic sur une carte : son arborescence (où vont contrôleurs, DTO…).</li>
         <li>
           Routes, tables, classes et écrans se rangent en groupes dans la carte ; survolez-en un
@@ -490,6 +508,63 @@ function CardProps({
           Supprimer la carte
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Tracé d'un lien : automatique, angles droits, courbe ou droit, et ses points de passage. */
+function LinkRouteField({
+  route,
+  waypoints,
+  onRoute,
+  onClear,
+}: {
+  route: LinkRoute;
+  waypoints: number;
+  onRoute: (route: LinkRoute) => void;
+  onClear: () => void;
+}) {
+  const hint = linkRoutes.find((r) => r.id === route)?.hint ?? "";
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-small font-medium text-tx2">Tracé</span>
+      <div
+        role="radiogroup"
+        aria-label="Tracé du lien"
+        className="grid grid-cols-4 gap-0.5 rounded-control border border-line bg-p2 p-0.5"
+      >
+        {linkRoutes.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            role="radio"
+            aria-checked={route === r.id}
+            title={r.hint}
+            onClick={() => onRoute(r.id)}
+            className={
+              route === r.id
+                ? "rounded-[5px] bg-panel px-1 py-1 text-caption font-semibold text-tx shadow-sm"
+                : "rounded-[5px] px-1 py-1 text-caption text-tx3 hover:text-tx"
+            }
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-caption leading-[1.5] text-tx3">
+        {route === "auto"
+          ? `${hint[0]!.toUpperCase()}${hint.slice(1)}. Déplacer un coude fige le tracé en angles droits.`
+          : `${hint[0]!.toUpperCase()}${hint.slice(1)} · ${
+              waypoints === 0
+                ? "aucun point de passage"
+                : `${waypoints} point${waypoints > 1 ? "s" : ""} de passage`
+            }.`}
+      </p>
+      {route !== "auto" && waypoints > 0 && (
+        <Button size="xs" variant="ghost" className="self-start" onClick={onClear}>
+          Effacer les points de passage
+        </Button>
+      )}
     </div>
   );
 }

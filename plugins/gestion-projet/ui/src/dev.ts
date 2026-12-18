@@ -67,6 +67,9 @@ const issue = (repo: string, n: number, title: string, extra: Partial<Issue>): I
   return { ...i, sprint: inSprint ? SPRINT.number : null };
 };
 
+/** Commentaires ajoutés pendant la session de démo, par `repo#n`. */
+const comments: Record<string, { author: string; created_at: string; body: string }[]> = {};
+
 const issues: Issue[] = [
   issue("RemiSDV/cadence", 156, "Message d'erreur quand le quota de l'API est épuisé", {
     type: "fix",
@@ -1445,30 +1448,40 @@ export const devHost: MockHostOptions = {
     get_issue: ({ repo, number }) => {
       const found = issues.find((i) => i.repo === repo && i.number === number);
       if (!found) throw new Error(`Issue #${String(number)} introuvable dans ${String(repo)}.`);
+      const extra = comments[`${String(repo)}#${String(number)}`] ?? [];
       return {
         ...found,
         created_at: "2026-10-10T09:00:00Z",
-        body: [
-          "## Contexte",
-          "Quand le quota de l'API GitHub est épuisé, l'écran affiche une **erreur réseau** au lieu",
-          "d'un message clair (voir `src/lib/github/errors.ts`).",
-          "",
-          "## Critères d'acceptation",
-          "- [x] Détecter la réponse 403 `rate limit`",
-          "- [ ] Afficher l'heure de remise à zéro",
-          "- [ ] Tests unitaires",
-          "",
-          "Dépend de #149. [Doc GitHub](https://docs.github.com/rest/rate-limit)",
-        ].join("\n"),
-        comments: 1,
+        body:
+          found.body ??
+          [
+            "## Contexte",
+            "Quand le quota de l'API GitHub est épuisé, l'écran affiche une **erreur réseau** au lieu",
+            "d'un message clair (voir `src/lib/github/errors.ts`).",
+            "",
+            "## Critères d'acceptation",
+            "- [x] Détecter la réponse 403 `rate limit`",
+            "- [ ] Afficher l'heure de remise à zéro",
+            "- [ ] Tests unitaires",
+            "",
+            "Dépend de #149. [Doc GitHub](https://docs.github.com/rest/rate-limit)",
+          ].join("\n"),
+        comments: 1 + extra.length,
         comment_list: [
           {
             author: "marc",
             created_at: `${day(-1)}T10:00:00Z`,
             body: "Penser au mode **hors ligne** : `offline` ne doit pas masquer le quota.",
           },
+          ...extra,
         ],
       };
+    },
+    add_comment: ({ repo, number, body }) => {
+      const key = `${String(repo)}#${String(number)}`;
+      const c = { author: "RemiSDV", created_at: new Date().toISOString(), body: String(body) };
+      comments[key] = [...(comments[key] ?? []), c];
+      return c;
     },
     create_issue: ({ repo, title, type, points, priority, milestone, category, assignees }) => {
       const created = issue(String(repo), 190 + issues.length, String(title), {
@@ -1498,6 +1511,17 @@ export const devHost: MockHostOptions = {
       if (args.state === "open") Object.assign(found, { state: "open", status: "todo" });
       if (args.status) found.status = args.status as Issue["status"];
       if ("priority" in args) found.priority = (args.priority as number | null) ?? null;
+      if (typeof args.title === "string") found.title = args.title;
+      if (typeof args.body === "string") found.body = args.body;
+      if (typeof args.points === "number") found.points = args.points;
+      if (typeof args.milestone === "string") found.milestone = args.milestone || null;
+      if (Array.isArray(args.add_labels) || Array.isArray(args.remove_labels)) {
+        const remove = (args.remove_labels as string[] | undefined) ?? [];
+        const add = (args.add_labels as string[] | undefined) ?? [];
+        found.labels = [...found.labels.filter((l) => !remove.includes(l)), ...add];
+        const t = found.labels.find((l) => l.startsWith("type/"));
+        found.type = t ? (t.slice(5) as Issue["type"]) : null;
+      }
       if (Array.isArray(args.assignees)) {
         const known = assignable().map((a) => a.login.toLowerCase());
         if (args.assignees.length > 10) throw new Error("GitHub : 10 assignés au plus par issue.");

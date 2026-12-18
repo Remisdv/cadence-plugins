@@ -1115,7 +1115,10 @@ mod tests {
         assert_eq!(back.blocks[0].pages[1].kind, PageKind::Backend);
         let md = render_markdown(&f, "o/r");
         assert!(md.contains("### Sans interface"), "{md}");
-        assert!(md.contains("Maquette du bloc : artefact `maquette-front`."), "{md}");
+        assert!(
+            md.contains("Maquette du bloc : artefact `maquette-front`."),
+            "{md}"
+        );
         assert!(
             md.contains("| **Mes commandes** (`ec-commandes`) | Back-end |"),
             "{md}"

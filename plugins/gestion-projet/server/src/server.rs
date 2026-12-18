@@ -3695,7 +3695,7 @@ impl GestionProjet {
     }
 
     #[tool(
-        description = "Enregistre l'architecture complète du dépôt : commit de architecture/architecture.json et du ARCHITECTURE.md généré sur une branche archi/… et pull request (réutilisée tant qu'elle est ouverte). Vérifie identifiants, natures, liens, zones et chemins des arborescences. Garder les positions (x, y) lues avec architecture_get. Une IA ne l'appelle qu'après accord explicite de l'utilisateur.",
+        description = "Enregistre l'architecture complète du dépôt : commit de architecture/architecture.json et du ARCHITECTURE.md généré sur une branche archi/… et pull request (réutilisée tant qu'elle est ouverte). Vérifie identifiants, natures, liens, zones et chemins des arborescences. Garder les positions (x, y) et le tracé des liens (route, waypoints) lus avec architecture_get. Une IA ne l'appelle qu'après accord explicite de l'utilisateur.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = false)
     )]
     async fn architecture_save(&self, Parameters(p): Parameters<ArchitectureSaveParams>) -> ToolResult {

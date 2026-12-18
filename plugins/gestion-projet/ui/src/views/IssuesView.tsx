@@ -55,6 +55,7 @@ import {
   priorityInfo,
   repoShortName,
   statusOrder,
+  statusUpdate,
   withGroup,
   type Issue,
   type IssueList,
@@ -358,15 +359,8 @@ export function IssuesView({ mine = false }: { mine?: boolean }) {
   const people = filterPeople(team.all, listed, me ?? null);
   const invite = () => void cadence.navigate("setup-depots");
   const setStatus = (issue: Issue, status: IssueStatus) => {
-    if (status === issue.status) return;
-    void save(
-      issue,
-      status === "done"
-        ? { state: "closed", state_reason: "completed" }
-        : issue.state === "closed"
-          ? { state: "open", state_reason: "reopened", status }
-          : { status },
-    );
+    const args = statusUpdate(issue, status);
+    if (args) void save(issue, args);
   };
 
   const onCreated = (issue: Issue) => {

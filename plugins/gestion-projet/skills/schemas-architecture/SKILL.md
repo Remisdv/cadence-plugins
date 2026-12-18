@@ -43,7 +43,9 @@ Et à la racine :
 
 - `links[]` : `kind` (rest, graphql, grpc, websocket, sql, cache, file, evenement, oauth,
   fichiers, autre), `details` (protocole, format, authentification), `deps` (dépendances de
-  groupe à groupe **qui ne se déduisent pas** des écrans et des routes), `status`.
+  groupe à groupe **qui ne se déduisent pas** des écrans et des routes), `status`. Le tracé
+  (`route`, `waypoints` : points de passage posés par l'utilisateur) se garde tel quel ; pour un
+  nouveau lien, laisse-le absent : le canvas le trace à angles droits en contournant les cartes.
 - `sequences` : `[{ id, name, description?, steps: [{ from, from_group?, to, to_group?, label,
 back?, status? }] }]` — `from`/`to` : ids de cartes reliées ; `back: true` pour une réponse.
 
@@ -73,7 +75,8 @@ routes appelées → module de la route ; route → tables → domaine de la tab
    - dans le code, absent du plan : ajoute-le, `status: "hors_plan"` ;
    - nouveaux groupes : seulement si le code a un vrai découpage (module, dossier, schéma) ;
      sinon range dans le groupe le plus proche.
-     Ne touche ni aux positions, ni aux zones, notes, arborescences, règles et conventions.
+     Ne touche ni aux positions, ni au tracé des liens, ni aux zones, notes, arborescences, règles
+     et conventions.
 4. **Rendre compte** dans le chat, par carte : groupes, nombre de routes / tables / classes /
    écrans ajoutés ou complétés, et le tableau des écarts (élément, « à coder » ou « hors plan »,
    fichier du code). Propose un ou deux scénarios clés (« Passer une commande ») si aucun
