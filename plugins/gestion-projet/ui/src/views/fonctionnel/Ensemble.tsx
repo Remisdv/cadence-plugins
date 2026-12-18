@@ -23,7 +23,7 @@ import {
   featureProgress,
   featureRoles,
   isScreen,
-  issuesContext,
+  featuresContext,
   maquetteContext,
   newBlock,
   newFeature,
@@ -48,6 +48,7 @@ import {
 } from "../../fonctionnel";
 import { pending, type Question } from "../../questions";
 import { EntityEditor, FeatureEditor, PageEditor, type DesignOption } from "./Bloc";
+import { BacklogCount, useFeatureBacklog } from "./FeatureBacklog";
 import { AddInput, BlockEditor, Chip, Panel, RolesEditor, Sub } from "./Editors";
 
 const notifyError = (e: unknown) =>
@@ -98,7 +99,11 @@ export function Ensemble({
 }) {
   const [filters, setFilters] = useState<OverviewFilters>(NO_OVERVIEW_FILTERS);
   const [selected, setSelected] = useState<Selected>(null);
-  const groups = useMemo(() => overview(doc, issues, filters), [doc, issues, filters]);
+  const backlog = useFeatureBacklog();
+  const groups = useMemo(
+    () => overview(doc, issues, filters, backlog.issuesOf),
+    [doc, issues, filters, backlog],
+  );
   const stats = useMemo(() => overviewStats(doc, issues), [doc, issues]);
   const openQuestions = questions.filter(pending).length;
   const set = (patch: Partial<OverviewFilters>) => setFilters((f) => ({ ...f, ...patch }));
@@ -310,12 +315,15 @@ export function Ensemble({
                         <Button
                           size="xs"
                           variant="ghost"
-                          icon="issue"
+                          icon="file"
                           disabled={!saved || b.features.length === 0}
-                          title={needSave ?? "L'IA propose les issues du bloc"}
-                          onClick={() => ai("fonctionnel-vers-issues", issuesContext(repo, b.id))}
+                          title={
+                            needSave ??
+                            "L'IA détaille les fonctionnalités du bloc en éléments du backlog"
+                          }
+                          onClick={() => ai("rediger-backlog", featuresContext(repo, b.id))}
                         >
-                          Issues
+                          Backlog
                         </Button>
                         <Button
                           size="xs"
@@ -390,6 +398,9 @@ export function Ensemble({
                                         {featureRoles(r.feature).map((x) => (
                                           <RolePill key={x.id} doc={doc} {...x} />
                                         ))}
+                                      </span>
+                                      <span className="flex w-[56px] shrink-0 items-center">
+                                        <BacklogCount feature={r.feature.id} />
                                       </span>
                                       <span className="flex w-[92px] shrink-0 items-center gap-1.5 text-caption text-tx2">
                                         <span
@@ -536,7 +547,7 @@ function SidePanel({
             onChange(removeFeature(doc, x.id));
             onSelect(null);
           }}
-          onAskIssues={() => onAi("fonctionnel-vers-issues", issuesContext(repo, b.id, [x.id]))}
+          onAskIssues={() => onAi("rediger-backlog", featuresContext(repo, b.id, [x.id]))}
           onOpenIssue={(n) =>
             void cadence.navigate("issue", { repo, number: String(n), from: "fonctionnel" })
           }
@@ -888,7 +899,10 @@ function BlockTile({
   const color = blockColor(doc, b);
   const screens = b.pages.filter(isScreen).length;
   const hidden = b.pages.length - screens;
-  const done = b.features.filter((x) => featureProgress(x, issues) === "terminee").length;
+  const backlog = useFeatureBacklog();
+  const done = b.features.filter(
+    (x) => featureProgress(x, issues, backlog.issuesOf(x.id)) === "terminee",
+  ).length;
   const pct = b.features.length ? Math.round((done / b.features.length) * 100) : 0;
   return (
     <div

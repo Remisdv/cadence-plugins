@@ -5,6 +5,7 @@
 
 mod architecture;
 mod artefacts;
+mod backlog;
 mod categories;
 mod config;
 mod docs;

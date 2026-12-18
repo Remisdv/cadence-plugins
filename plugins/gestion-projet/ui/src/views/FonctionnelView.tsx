@@ -5,10 +5,11 @@
  * (navigation, maquettes), la matrice des droits et ses données. Brouillon local ; « Enregistrer »
  * commite `architecture/fonctionnel.json` et `FONCTIONNEL.md` sur la branche par défaut
  * (`fonctionnel_save`, refus si le document a changé : `sha`). Les IA lisent tout
- * (`fonctionnel_get`) ; « Proposer les issues avec l'IA », « Rédiger avec l'IA » et « Générer la
- * maquette » lancent leurs skills.
+ * (`fonctionnel_get`) ; « Rédiger le backlog avec l'IA », « Rédiger avec l'IA » et « Générer la
+ * maquette » lancent leurs skills. Chaque fonctionnalité montre les éléments de son backlog
+ * (`backlog_get`), et son avancement compte les issues de ces éléments.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { cadence, isCadenceError } from "@cadence/plugin-sdk";
 import { Badge, Button, Callout, Card } from "@cadence/ui";
@@ -16,7 +17,7 @@ import type { ArtefactList } from "../artefacts";
 import {
   blockColor,
   emptyDoc,
-  issuesContext,
+  featuresContext,
   prepare,
   redactionContext,
   starterDoc,
@@ -25,6 +26,8 @@ import {
 } from "../fonctionnel";
 import { EmptyCard, Loading, NoRepos, PageHeader, SegmentedTabs, ToolError } from "../components";
 import type { QuestionList } from "../questions";
+import type { BacklogResponse } from "../backlog";
+import { FeatureBacklogContext, featureBacklog } from "./fonctionnel/FeatureBacklog";
 import { useLiveRefresh } from "../useLiveRefresh";
 import { useSelection } from "../useRepos";
 import { useTool } from "../useTool";
@@ -53,6 +56,12 @@ export function FonctionnelView() {
   );
   const questionList = useTool<QuestionList>("list_questions", { repo }, String(tick), enabled);
   const questions = questionList.data?.repo === repo ? questionList.data.questions : [];
+  const backlogData = useTool<BacklogResponse>("backlog_get", { repo }, String(tick), enabled);
+  const backlogLoaded = backlogData.data?.repo === repo ? backlogData.data : null;
+  const backlog = useMemo(
+    () => featureBacklog(backlogLoaded?.backlog.items ?? null, backlogLoaded?.issues ?? {}),
+    [backlogLoaded],
+  );
   useLiveRefresh(repo ? [repo] : [], reload);
   const loaded = data?.repo === repo ? data : null;
   const designs =
@@ -128,6 +137,11 @@ export function FonctionnelView() {
   };
 
   const block = draft?.blocks.find((b) => b.id === inside) ?? null;
+  // État des issues liées aux fonctionnalités et aux éléments de leur backlog.
+  const issues = useMemo(
+    () => ({ ...(backlogLoaded?.issues ?? {}), ...(loaded?.issues ?? {}) }),
+    [backlogLoaded, loaded],
+  );
   // L'IA lit le dépôt : elle ne part que d'un document enregistré.
   const saved = !!loaded?.exists && !dirty;
   const ai = (action: string, context: unknown) =>
@@ -184,7 +198,7 @@ export function FonctionnelView() {
         repo={repo}
         doc={draft}
         block={block}
-        issues={loaded.issues}
+        issues={issues}
         services={loaded.services}
         designs={designs}
         saved={saved}
@@ -217,7 +231,7 @@ export function FonctionnelView() {
             <Ensemble
               repo={repo}
               doc={draft}
-              issues={loaded.issues}
+              issues={issues}
               questions={questions}
               services={loaded.services}
               designs={designs}
@@ -229,7 +243,7 @@ export function FonctionnelView() {
             <ReactFlowProvider>
               <Carte
                 doc={draft}
-                issues={loaded.issues}
+                issues={issues}
                 services={loaded.services}
                 onChange={setDraft}
                 onEnter={(id) => enter(id)}
@@ -243,100 +257,102 @@ export function FonctionnelView() {
   const needSave = dirty ? "Enregistrez d'abord vos modifications : l'IA lit le dépôt" : undefined;
 
   return (
-    <div className="flex h-full flex-col">
-      <PageHeader
-        icon="pen"
-        title="Architecture fonctionnelle"
-        subtitle={
-          loaded && (
-            <span className="mono text-caption text-tx3">
-              {repo} · {loaded.branch} · {loaded.markdown_path}
-            </span>
-          )
-        }
-      >
-        {dirty && <Badge tone="amber">Modifications non enregistrées</Badge>}
-        {draft && (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="sparkle"
-            disabled={!saved}
-            title={
-              needSave ??
-              "L'IA complète blocs, pages, fonctionnalités et données à partir des documents du projet"
-            }
-            onClick={() => repo && ai("rediger-fonctionnel", redactionContext(repo, inside))}
-          >
-            Rédiger avec l'IA
-          </Button>
-        )}
-        {draft && (
-          <Button
-            size="sm"
-            icon="sparkle"
-            disabled={!saved}
-            title={
-              needSave ??
-              "L'IA propose issues, jalons de roadmap et estimations ; vous validez avant toute création"
-            }
-            onClick={() => repo && ai("fonctionnel-vers-issues", issuesContext(repo, inside))}
-          >
-            Proposer les issues avec l'IA
-          </Button>
-        )}
-        {dirty && (
-          <Button size="sm" variant="quiet" onClick={discard}>
-            Annuler les modifications
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="primary"
-          icon="check"
-          disabled={!dirty || !draft || saving}
-          onClick={() => void save()}
+    <FeatureBacklogContext.Provider value={backlog}>
+      <div className="flex h-full flex-col">
+        <PageHeader
+          icon="pen"
+          title="Architecture fonctionnelle"
+          subtitle={
+            loaded && (
+              <span className="mono text-caption text-tx3">
+                {repo} · {loaded.branch} · {loaded.markdown_path}
+              </span>
+            )
+          }
         >
-          {saving ? "Enregistrement…" : "Enregistrer"}
-        </Button>
-        {loaded?.exists && (
+          {dirty && <Badge tone="amber">Modifications non enregistrées</Badge>}
+          {draft && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="sparkle"
+              disabled={!saved}
+              title={
+                needSave ??
+                "L'IA complète blocs, pages, fonctionnalités et données à partir des documents du projet"
+              }
+              onClick={() => repo && ai("rediger-fonctionnel", redactionContext(repo, inside))}
+            >
+              Rédiger avec l'IA
+            </Button>
+          )}
+          {draft && (
+            <Button
+              size="sm"
+              icon="sparkle"
+              disabled={!saved}
+              title={
+                needSave ??
+                "L'IA détaille les fonctionnalités en éléments du backlog (exigences précises) ; vous validez avant l'enregistrement"
+              }
+              onClick={() => repo && ai("rediger-backlog", featuresContext(repo, inside))}
+            >
+              Rédiger le backlog avec l'IA
+            </Button>
+          )}
+          {dirty && (
+            <Button size="sm" variant="quiet" onClick={discard}>
+              Annuler les modifications
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="primary"
+            icon="check"
+            disabled={!dirty || !draft || saving}
+            onClick={() => void save()}
+          >
+            {saving ? "Enregistrement…" : "Enregistrer"}
+          </Button>
+          {loaded?.exists && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="github"
+              iconOnly
+              aria-label="Voir FONCTIONNEL.md sur GitHub"
+              title="Voir FONCTIONNEL.md sur GitHub"
+              onClick={() => void cadence.openExternal(loaded.url)}
+            />
+          )}
           <Button
             size="sm"
             variant="ghost"
-            icon="github"
+            icon="refresh"
             iconOnly
-            aria-label="Voir FONCTIONNEL.md sur GitHub"
-            title="Voir FONCTIONNEL.md sur GitHub"
-            onClick={() => void cadence.openExternal(loaded.url)}
+            aria-label="Rafraîchir"
+            onClick={reload}
+            disabled={!repo}
           />
+        </PageHeader>
+        {(stale || saveError) && (
+          <div className="flex flex-col gap-2 border-b border-line px-5 py-2.5">
+            {stale && (
+              <Callout tone="warning">
+                L'architecture fonctionnelle a été modifiée dans le dépôt (par un coéquipier ou une
+                IA) pendant que vous la modifiiez.{" "}
+                <button type="button" className="font-semibold underline" onClick={discard}>
+                  Recharger la version du dépôt
+                </button>{" "}
+                (vos modifications seront perdues).
+              </Callout>
+            )}
+            {saveError && <Callout tone="danger">{saveError}</Callout>}
+          </div>
         )}
-        <Button
-          size="sm"
-          variant="ghost"
-          icon="refresh"
-          iconOnly
-          aria-label="Rafraîchir"
-          onClick={reload}
-          disabled={!repo}
-        />
-      </PageHeader>
-      {(stale || saveError) && (
-        <div className="flex flex-col gap-2 border-b border-line px-5 py-2.5">
-          {stale && (
-            <Callout tone="warning">
-              L'architecture fonctionnelle a été modifiée dans le dépôt (par un coéquipier ou une
-              IA) pendant que vous la modifiiez.{" "}
-              <button type="button" className="font-semibold underline" onClick={discard}>
-                Recharger la version du dépôt
-              </button>{" "}
-              (vos modifications seront perdues).
-            </Callout>
-          )}
-          {saveError && <Callout tone="danger">{saveError}</Callout>}
-        </div>
-      )}
-      <main className="min-h-0 grow">{body}</main>
-    </div>
+        <main className="min-h-0 grow">{body}</main>
+      </div>
+    </FeatureBacklogContext.Provider>
   );
 }
 

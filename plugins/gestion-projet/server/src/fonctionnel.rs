@@ -282,12 +282,12 @@ pub struct Flow {
 
 /* ---------- Nettoyage et validation ---------- */
 
-fn one_line(s: &str) -> String {
+pub(crate) fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Liste nettoyée : espaces, éléments vides et doublons (sans casse) retirés, ordre gardé.
-fn clean_list(items: &[String]) -> Vec<String> {
+pub(crate) fn clean_list(items: &[String]) -> Vec<String> {
     let mut seen = HashSet::new();
     items
         .iter()
@@ -384,7 +384,7 @@ pub fn normalize(f: &mut Fonctionnel) {
     }
 }
 
-fn check_id(kind: &str, id: &str) -> Result<()> {
+pub(crate) fn check_id(kind: &str, id: &str) -> Result<()> {
     let ok = !id.is_empty()
         && id.len() <= 40
         && id
@@ -629,7 +629,7 @@ fn mermaid_id(id: &str) -> String {
     format!("b_{}", id.replace('-', "_"))
 }
 
-fn cell(s: &str) -> String {
+pub(crate) fn cell(s: &str) -> String {
     s.replace('|', "\\|").replace('\n', " ")
 }
 
@@ -1115,7 +1115,10 @@ mod tests {
         assert_eq!(back.blocks[0].pages[1].kind, PageKind::Backend);
         let md = render_markdown(&f, "o/r");
         assert!(md.contains("### Sans interface"), "{md}");
-        assert!(md.contains("Maquette du bloc : artefact `maquette-front`."), "{md}");
+        assert!(
+            md.contains("Maquette du bloc : artefact `maquette-front`."),
+            "{md}"
+        );
         assert!(
             md.contains("| **Mes commandes** (`ec-commandes`) | Back-end |"),
             "{md}"

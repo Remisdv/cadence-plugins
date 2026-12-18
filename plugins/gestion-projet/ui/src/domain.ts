@@ -307,6 +307,20 @@ export const issueStatuses: Record<IssueStatus, { label: string; dot: DotTone }>
 export const statusOrder: IssueStatus[] = ["todo", "doing", "review", "done"];
 
 /**
+ * Arguments d'`update_issue` pour passer une issue à un état : « Fait » la ferme (terminée), un
+ * autre état rouvre une issue fermée ; `null` si rien ne change.
+ */
+export function statusUpdate(
+  issue: Pick<Issue, "state" | "status">,
+  status: IssueStatus,
+): Record<string, unknown> | null {
+  if (status === issue.status && (status === "done") === (issue.state === "closed")) return null;
+  if (status === "done") return { state: "closed", state_reason: "completed" };
+  if (issue.state === "closed") return { state: "open", state_reason: "reopened", status };
+  return { status };
+}
+
+/**
  * Labels affichés à côté du titre : ni type, ni état, ni estimation, ni priorité, ni catégorie,
  * ni étape (montrés à part).
  */
@@ -355,6 +369,8 @@ export const views = {
   documents: { title: "Documents", icon: "folder" },
   /** Architecture fonctionnelle (blocs, rôles, pages, fonctionnalités, données, flux). */
   fonctionnel: { title: "Architecture fonctionnelle", icon: "pen" },
+  /** Backlog : éléments (user stories précises) entre fonctionnalités et issues. */
+  backlog: { title: "Backlog", icon: "file" },
   architecture: { title: "Architecture technique", icon: "folder" },
   /** Artefacts (études, docs, designs) ; identifiant historique `designs`. */
   designs: { title: "Artefacts", icon: "layers" },
@@ -732,6 +748,13 @@ export interface ArchiLink {
   /** Dépendances précises de groupe à groupe, en plus de celles déduites. */
   deps?: ArchiDep[];
   status?: ArchiStatus | null;
+  /**
+   * Tracé : auto (angles droits qui contournent les cartes, par défaut), angles, courbe ou droit
+   * (voir `archiRoute.ts`).
+   */
+  route?: string | null;
+  /** Points de passage posés à la main, dans l'ordre, en coordonnées du canvas. */
+  waypoints?: { x: number; y: number }[];
 }
 
 export interface ArchiStep {

@@ -63,6 +63,7 @@ import {
   sprintGroup,
   withGroup,
   type BacklogList,
+  statusUpdate,
   type Issue,
   type Pace,
   type ProjectView,
@@ -78,6 +79,7 @@ import {
   EmptyCard,
   KanbanColumn,
   type AssignControls,
+  type EditControls,
   Loading,
   MeterList,
   NoRepos,
@@ -1018,9 +1020,44 @@ function Sprint({
   // Assignés changés depuis une carte : affichés tout de suite, jusqu'à la relecture du sprint.
   const [assigned, setAssigned] = useState<Record<number, string[]>>({});
   useEffect(() => setAssigned({}), [summary]);
+  // État et story points changés depuis une carte : affichés tout de suite, jusqu'à la relecture.
+  const [patched, setPatched] = useState<Record<number, Partial<Issue>>>({});
+  useEffect(() => setPatched({}), [summary]);
+  const [saving, setSaving] = useState(0);
   const issues = (summary.issues ?? [])
     .filter((i) => !removing.has(i.number))
-    .map((i) => (assigned[i.number] ? { ...i, assignees: assigned[i.number]! } : i));
+    .map((i) => (assigned[i.number] ? { ...i, assignees: assigned[i.number]! } : i))
+    .map((i) => (patched[i.number] ? { ...i, ...patched[i.number] } : i));
+  /** Enregistre un changement d'une carte : affiché tout de suite, rétabli si GitHub refuse. */
+  const patch = async (issue: Issue, local: Partial<Issue>, args: Record<string, unknown>) => {
+    const before = patched[issue.number];
+    setPatched((p) => ({ ...p, [issue.number]: { ...p[issue.number], ...local } }));
+    setSaving((n) => n + 1);
+    try {
+      await cadence.call("update_issue", { repo, number: issue.number, ...args });
+      // KPI, burndown et progression se recalculent côté serveur.
+      onChanged();
+    } catch (e) {
+      setPatched((p) => {
+        const next = { ...p };
+        if (before) next[issue.number] = before;
+        else delete next[issue.number];
+        return next;
+      });
+      notifyError(e);
+    } finally {
+      setSaving((n) => n - 1);
+    }
+  };
+  const edit: EditControls = {
+    onStatus: (number, status) => {
+      const issue = issues.find((i) => i.number === number);
+      const args = issue && statusUpdate(issue, status);
+      if (!issue || !args) return;
+      void patch(issue, { status, state: status === "done" ? "closed" : "open" }, args);
+    },
+    onPoints: (issue, points) => void patch(issue, { points }, { points }),
+  };
   const team = useAssignees([repo]);
   const me = useMe() ?? null;
   const assign: AssignControls = {
@@ -1263,7 +1300,7 @@ function Sprint({
             title="Tableau du sprint"
             actions={
               <>
-                {moving && <Spinner size={12} />}
+                {(moving || saving > 0) && <Spinner size={12} />}
                 <Button
                   size="xs"
                   variant={backlogOpen ? "secondary" : "ghost"}
@@ -1354,6 +1391,7 @@ function Sprint({
                   column={col}
                   review={col.status === "review" ? reviewControls : undefined}
                   assign={assign}
+                  edit={edit}
                   onRemove={
                     col.status === "todo" && v.state === "open"
                       ? (issue) => void move([], [issue.number])
@@ -1363,6 +1401,13 @@ function Sprint({
                 />
               ))}
             </div>
+          )}
+          {issues.length > 0 && (
+            <p className="mt-3 text-tiny text-tx3">
+              Glissez une carte d'une colonne à l'autre, ou changez son état et ses story points
+              depuis la carte ; « Fait » ferme l'issue. Le détail (titre, description, version…)
+              s'ouvre d'un clic.
+            </p>
           )}
         </Card>
 

@@ -17,6 +17,7 @@ import {
   isViewId,
   planningContext,
   priorityInfo,
+  statusUpdate,
   pullsContext,
   repoShortName,
   reviewContext,
@@ -275,5 +276,22 @@ describe("actions : jamais d'un clic depuis la barre du plugin", () => {
       request: "Back-office",
       service: "web",
     });
+  });
+});
+
+describe("statusUpdate", () => {
+  it("ferme pour « Fait », rouvre une issue fermée, sinon change le label", () => {
+    expect(statusUpdate({ state: "open", status: "todo" }, "doing")).toEqual({ status: "doing" });
+    expect(statusUpdate({ state: "open", status: "review" }, "done")).toEqual({
+      state: "closed",
+      state_reason: "completed",
+    });
+    expect(statusUpdate({ state: "closed", status: "done" }, "doing")).toEqual({
+      state: "open",
+      state_reason: "reopened",
+      status: "doing",
+    });
+    expect(statusUpdate({ state: "open", status: "doing" }, "doing")).toBeNull();
+    expect(statusUpdate({ state: "closed", status: "done" }, "done")).toBeNull();
   });
 });

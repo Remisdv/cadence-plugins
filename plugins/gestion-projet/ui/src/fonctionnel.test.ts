@@ -10,7 +10,7 @@ import {
   featureRoles,
   incomingPages,
   issueProgress,
-  issuesContext,
+  featuresContext,
   maquetteContext,
   newBlock,
   newFeature,
@@ -322,7 +322,7 @@ describe("architecture fonctionnelle : actions IA", () => {
     ).actions;
 
   it("déclare les actions avec le contexte « fonctionnel » et leurs skills", () => {
-    for (const id of ["fonctionnel-vers-issues", "rediger-fonctionnel", "generer-maquette"]) {
+    for (const id of ["rediger-backlog", "rediger-fonctionnel", "generer-maquette"]) {
       const action = actions().find((a) => a.id === id);
       expect(action, id).toMatchObject({ skill: id, context: "fonctionnel" });
       const skill = readFileSync(new URL(`../../skills/${id}/SKILL.md`, import.meta.url), "utf8");
@@ -331,13 +331,13 @@ describe("architecture fonctionnelle : actions IA", () => {
   });
 
   it("construit des contextes du type déclaré, sans champ vide", () => {
-    expect(issuesContext("me/app")).toEqual({ type: "fonctionnel", repo: "me/app" });
-    expect(issuesContext("me/app", "api", [])).toEqual({
+    expect(featuresContext("me/app")).toEqual({ type: "fonctionnel", repo: "me/app" });
+    expect(featuresContext("me/app", "api", [])).toEqual({
       type: "fonctionnel",
       repo: "me/app",
       block: "api",
     });
-    expect(issuesContext("me/app", null, ["a"])).toEqual({
+    expect(featuresContext("me/app", null, ["a"])).toEqual({
       type: "fonctionnel",
       repo: "me/app",
       features: ["a"],

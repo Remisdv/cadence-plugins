@@ -4,6 +4,7 @@ import { Callout, Spinner } from "@cadence/ui";
 import { isViewId } from "./domain";
 import { ArchitectureView } from "./views/ArchitectureView";
 import { ArtefactsView } from "./views/ArtefactsView";
+import { BacklogView } from "./views/BacklogView";
 import { CategoriesView } from "./views/CategoriesView";
 import { DocumentsView } from "./views/DocumentsView";
 import { FonctionnelView } from "./views/FonctionnelView";
@@ -73,6 +74,8 @@ export function App() {
       return <QuestionsView />;
     case "fonctionnel":
       return <FonctionnelView />;
+    case "backlog":
+      return <BacklogView params={route.params ?? {}} />;
     case "architecture":
       return <ArchitectureView />;
     case "designs":

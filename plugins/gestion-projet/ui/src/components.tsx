@@ -2,7 +2,7 @@
  * Composants partagés des vues du plugin, repris des composants de domaine de Cadence 1
  * (src/components/domain : Stats, Burndown, IssueCard, Inline, Badges) avec le kit `@cadence/ui`.
  */
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { cadence } from "@cadence/plugin-sdk";
 import {
   Badge,
@@ -25,12 +25,15 @@ import {
   priorityInfo,
   repoShortName,
   type Issue,
+  type IssueStatus,
   type PrState,
   type PullRequest,
 } from "./domain";
 import { AssigneeMenu, AvatarStack } from "./AssigneePicker";
 import type { Assignee } from "./assignees";
 import { issueRoute } from "./issues";
+import { statusColorOf } from "./categories";
+import { PointsMenu, StatusMenu } from "./IssueFields";
 import {
   ciLabel,
   ciMeta,
@@ -466,17 +469,7 @@ export function openIssue(issue: Pick<Issue, "repo" | "number">) {
 }
 
 /** Carte du kanban : n°, type, titre, puis assignés et estimation. */
-export function IssueCard({
-  issue,
-  showRepo,
-  actions,
-}: {
-  issue: Issue;
-  showRepo?: boolean;
-  /** Boutons posés en bas à droite de la carte (attribuer, retirer) : la dernière ligne leur
-   * laisse la place. */
-  actions?: boolean;
-}) {
+export function IssueCard({ issue, showRepo }: { issue: Issue; showRepo?: boolean }) {
   return (
     <button
       type="button"
@@ -492,16 +485,8 @@ export function IssueCard({
         {issue.type && <Badge tone={issueTypeTone[issue.type]}>type/{issue.type}</Badge>}
       </div>
       <div className="mt-1.5 text-body-sm leading-[1.45] text-tx">{issue.title}</div>
-      {(actions ||
-        issue.assignees.length > 0 ||
-        estimateLabel(issue) ||
-        issue.priority !== null) && (
-        <div
-          className={cn(
-            "mt-[9px] flex min-h-[22px] items-center gap-[7px] text-tiny text-tx3",
-            actions && "pr-12",
-          )}
-        >
+      {(issue.assignees.length > 0 || estimateLabel(issue) || issue.priority !== null) && (
+        <div className="mt-[9px] flex min-h-[22px] items-center gap-[7px] text-tiny text-tx3">
           {issue.priority !== null && issue.priority !== undefined && (
             <span title={priorityInfo(issue.priority).title}>
               <Badge tone={priorityInfo(issue.priority).tone}>
@@ -570,14 +555,24 @@ export interface ReviewControls {
 }
 
 /** Carte d'une tâche en revue : case à cocher, n°, titre, PR et CI, bouton « Relire ». */
-export function ReviewCard({ issue, review }: { issue: Issue; review: ReviewControls }) {
+export function ReviewCard({
+  issue,
+  review,
+  edit,
+}: {
+  issue: Issue;
+  review: ReviewControls;
+  edit?: EditControls;
+}) {
   const pr = review.pullRequestOf(issue);
   const checked = review.selected.has(issue.number);
   return (
     <div
+      {...(edit ? dragProps(issue) : {})}
       className={cn(
         "rounded-field border bg-p2 px-[11px] py-2.5 transition-colors",
         checked ? "border-blue-line" : "border-line hover:border-line2",
+        edit && "cursor-grab active:cursor-grabbing",
       )}
     >
       <div className="flex items-center gap-[7px]">
@@ -601,6 +596,7 @@ export function ReviewCard({ issue, review }: { issue: Issue; review: ReviewCont
         {issue.title}
       </button>
       <div className="mt-[9px] flex flex-wrap items-center gap-x-[7px] gap-y-1.5 text-tiny text-tx3">
+        {edit && <StatusPill issue={issue} edit={edit} />}
         {pr ? (
           <button
             type="button"
@@ -634,10 +630,138 @@ export function ReviewCard({ issue, review }: { issue: Issue; review: ReviewCont
   );
 }
 
+/** Édition depuis le kanban : état (menu ou glisser d'une colonne à l'autre) et story points. */
+export interface EditControls {
+  /** Par numéro : une carte glissée d'une autre colonne arrive avec son seul numéro. */
+  onStatus: (number: number, status: IssueStatus) => void;
+  onPoints: (issue: Issue, points: number) => void;
+  disabled?: boolean;
+}
+
+/** Type de donnée d'une carte glissée d'une colonne à l'autre du kanban. */
+export const CARD_DRAG_TYPE = "application/x-cadence-board-card";
+
+const dragProps = (issue: Issue) => ({
+  draggable: true,
+  onDragStart: (e: DragEvent) => {
+    e.dataTransfer.setData(CARD_DRAG_TYPE, String(issue.number));
+    e.dataTransfer.effectAllowed = "move";
+  },
+});
+
+/** Pastille d'état d'une carte : ouvre le choix de l'état. */
+function StatusPill({ issue, edit }: { issue: Issue; edit: EditControls }) {
+  return (
+    <StatusMenu status={issue.status} onChange={(s) => edit.onStatus(issue.number, s)}>
+      <button
+        type="button"
+        disabled={edit.disabled}
+        title="Changer l'état"
+        aria-label={`État de #${issue.number} : ${issueStatuses[issue.status].label}`}
+        className="inline-flex h-[22px] items-center gap-1 rounded-control border border-line bg-p3 px-1.5 text-tiny text-tx2 hover:border-line2 hover:text-tx disabled:opacity-50"
+      >
+        <span
+          className="size-2 shrink-0 rounded-[2px]"
+          style={{ background: statusColorOf(issue.status) }}
+        />
+        {issueStatuses[issue.status].label}
+        <Icon name="chevronDown" size={10} />
+      </button>
+    </StatusMenu>
+  );
+}
+
+/**
+ * Carte modifiable du kanban : le haut ouvre le détail, le bas porte l'état, les story points,
+ * la priorité, les assignés (« Attribuer ») et « Retirer du sprint ». Elle se glisse d'une
+ * colonne à l'autre pour changer d'état.
+ */
+function EditableIssueCard({
+  issue,
+  edit,
+  assign,
+  onRemove,
+  removeDisabled,
+}: {
+  issue: Issue;
+  edit?: EditControls;
+  assign?: AssignControls;
+  onRemove?: (issue: Issue) => void;
+  removeDisabled?: boolean;
+}) {
+  const sp = estimateLabel(issue);
+  return (
+    <div
+      {...(edit ? dragProps(issue) : {})}
+      className={cn(
+        "group rounded-field border border-line bg-p2 transition-colors hover:border-line2",
+        edit && "cursor-grab active:cursor-grabbing",
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => openIssue(issue)}
+        title="Ouvrir le détail (modifier titre, description, version…)"
+        className="block w-full px-[11px] pt-2.5 text-left"
+      >
+        <div className="flex items-center gap-[7px]">
+          <span className="mono text-tiny text-tx3">#{issue.number}</span>
+          <div className="grow" />
+          {issue.type && <Badge tone={issueTypeTone[issue.type]}>type/{issue.type}</Badge>}
+        </div>
+        <div className="mt-1.5 text-body-sm leading-[1.45] text-tx">{issue.title}</div>
+      </button>
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-[11px] pt-2 pb-2 text-tiny text-tx3">
+        {edit && <StatusPill issue={issue} edit={edit} />}
+        {edit ? (
+          <PointsMenu points={issue.points} onChange={(p) => edit.onPoints(issue, p)}>
+            <button
+              type="button"
+              disabled={edit.disabled}
+              title="Estimer en story points"
+              className={cn(
+                "mono inline-flex h-[22px] items-center rounded-control px-1.5 hover:bg-p4 hover:text-tx disabled:opacity-50",
+                !sp && "opacity-60 group-hover:opacity-100",
+              )}
+            >
+              {sp ?? "– SP"}
+            </button>
+          </PointsMenu>
+        ) : (
+          sp && <span className="mono">{sp}</span>
+        )}
+        {issue.priority !== null && issue.priority !== undefined && (
+          <span title={priorityInfo(issue.priority).title}>
+            <Badge tone={priorityInfo(issue.priority).tone}>
+              {priorityInfo(issue.priority).label}
+            </Badge>
+          </span>
+        )}
+        <div className="grow" />
+        {issue.assignees.length > 0 && <AvatarStack logins={issue.assignees} size={16} />}
+        {assign && <AssignButton issue={issue} assign={assign} />}
+        {onRemove && (
+          <button
+            type="button"
+            onClick={() => onRemove(issue)}
+            disabled={removeDisabled}
+            aria-label={`Retirer #${issue.number} du sprint`}
+            title="Retirer du sprint (l'issue repart au carnet, sans version)"
+            className="flex h-[22px] w-[22px] items-center justify-center rounded-control text-tx3 opacity-40 transition-opacity group-hover:opacity-100 hover:bg-p4 hover:text-tx focus-visible:opacity-100 disabled:opacity-50"
+          >
+            <Icon name="close" size={12} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function KanbanColumn({
   column,
   review,
   assign,
+  edit,
   onRemove,
   removeDisabled,
 }: {
@@ -645,17 +769,46 @@ export function KanbanColumn({
   review?: ReviewControls;
   /** Bouton « Attribuer » sur chaque carte. */
   assign?: AssignControls;
+  /** État et story points modifiables ; les cartes se glissent d'une colonne à l'autre. */
+  edit?: EditControls;
   /** « Retirer du sprint » sur chaque carte (colonne « À faire » du sprint en cours). */
   onRemove?: (issue: Issue) => void;
   removeDisabled?: boolean;
 }) {
   const meta = issueStatuses[column.status];
+  const [over, setOver] = useState(false);
   const allSelected =
     !!review &&
     column.issues.length > 0 &&
     column.issues.every((i) => review.selected.has(i.number));
+  const drop = edit
+    ? {
+        onDragOver: (e: DragEvent) => {
+          if (!e.dataTransfer.types.includes(CARD_DRAG_TYPE)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          setOver(true);
+        },
+        onDragLeave: () => setOver(false),
+        onDrop: (e: DragEvent) => {
+          setOver(false);
+          const n = Number(e.dataTransfer.getData(CARD_DRAG_TYPE));
+          if (!Number.isInteger(n) || n <= 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (column.issues.some((i) => i.number === n)) return;
+          edit.onStatus(n, column.status);
+        },
+      }
+    : {};
   return (
-    <div className="flex min-w-[150px] flex-1 flex-col gap-[9px]">
+    <div
+      {...drop}
+      className={cn(
+        "flex min-w-[150px] flex-1 flex-col gap-[9px] rounded-field transition-colors",
+        over && "bg-clay-d outline-2 outline-offset-4 outline-clay-line outline-dashed",
+      )}
+    >
       <div className="flex items-center gap-[7px] px-0.5">
         <StatusDot tone={meta.dot} size={7} />
         <span className="text-small font-semibold">{meta.label}</span>
@@ -674,33 +827,29 @@ export function KanbanColumn({
           </>
         )}
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex min-h-[48px] flex-col gap-2">
         {column.issues.map((issue) =>
           review ? (
-            <ReviewCard key={`${issue.repo}#${issue.number}`} issue={issue} review={review} />
-          ) : onRemove || assign ? (
-            <div key={`${issue.repo}#${issue.number}`} className="group relative">
-              <IssueCard issue={issue} actions />
-              <div className="absolute right-1.5 bottom-1.5 flex items-center gap-0.5">
-                {onRemove && (
-                  <button
-                    type="button"
-                    onClick={() => onRemove(issue)}
-                    disabled={removeDisabled}
-                    aria-label={`Retirer #${issue.number} du sprint`}
-                    title="Retirer du sprint (l'issue repart au carnet, sans version)"
-                    className="flex h-[22px] w-[22px] items-center justify-center rounded-control text-tx3 opacity-40 transition-opacity group-hover:opacity-100 hover:bg-p4 hover:text-tx focus-visible:opacity-100 disabled:opacity-50"
-                  >
-                    <Icon name="close" size={12} />
-                  </button>
-                )}
-                {assign && <AssignButton issue={issue} assign={assign} />}
-              </div>
-            </div>
+            <ReviewCard
+              key={`${issue.repo}#${issue.number}`}
+              issue={issue}
+              review={review}
+              edit={edit}
+            />
+          ) : onRemove || assign || edit ? (
+            <EditableIssueCard
+              key={`${issue.repo}#${issue.number}`}
+              issue={issue}
+              edit={edit}
+              assign={assign}
+              onRemove={onRemove}
+              removeDisabled={removeDisabled}
+            />
           ) : (
             <IssueCard key={`${issue.repo}#${issue.number}`} issue={issue} />
           ),
         )}
+        {over && <p className="px-0.5 text-tiny text-clay">Déposer ici : « {meta.label} »</p>}
         {column.total > column.issues.length && (
           <span className="px-0.5 text-tiny text-tx3">
             + {column.total - column.issues.length} autre

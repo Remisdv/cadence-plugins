@@ -1,7 +1,7 @@
 api = 1
 id = "gestion-projet"
 name = "Gestion de projet"
-version = "0.12.0"
+version = "0.13.0"
 description = "Issues GitHub, kanban, roadmap, sprints, versions et pull requests d'un dépôt (choisi ou créé depuis l'app), avec des skills pour compléter, implémenter et livrer."
 authors = ["Rémi Lhuillier"]
 icon = "icon.svg"
@@ -96,6 +96,14 @@ title = "Architecture fonctionnelle"
 icon = "pen"
 section = "Conception"
 
+# Backlog : éléments (user stories précises) qui détaillent les fonctionnalités de l'architecture
+# fonctionnelle, puis se découpent en issues ; architecture/backlog.json sur la branche par défaut.
+[[ui.views]]
+id = "backlog"
+title = "Backlog"
+icon = "file"
+section = "Conception"
+
 [[ui.views]]
 id = "architecture"
 title = "Architecture technique"
@@ -157,8 +165,10 @@ schema = "settings.schema.json"
 # - planning : « Planifier avec l'IA » de la page Planning, { type, repo } ;
 # - reunion : « Rédiger avec l'IA » d'une fiche ou « Compte-rendu depuis des notes » de la page
 #   Réunions, { type, repo, reunion?, notes? } ;
-# - fonctionnel : page Architecture fonctionnelle, { type, repo, block?, page?, features? }
-#   (« Proposer les issues avec l'IA », « Rédiger avec l'IA », « Générer la maquette avec l'IA »).
+# - fonctionnel : page Architecture fonctionnelle (et Backlog), { type, repo, block?, page?, features? }
+#   (« Rédiger le backlog avec l'IA », « Rédiger avec l'IA », « Générer la maquette avec l'IA ») ;
+# - backlog : page Backlog, éléments choisis, { type, repo, items = [ids] } (« Affiner »,
+#   « Découper en issues »).
 [[actions]]
 id = "extraire-issues"
 label = "Créer des issues depuis un document"
@@ -236,12 +246,27 @@ skill = "traiter-questions"
 mode = "chat"
 context = "questions"
 
+# Fonctionnalités → éléments du backlog → issues.
 [[actions]]
-id = "fonctionnel-vers-issues"
-label = "Proposer les issues avec l'IA"
-skill = "fonctionnel-vers-issues"
+id = "rediger-backlog"
+label = "Rédiger le backlog avec l'IA"
+skill = "rediger-backlog"
 mode = "chat"
 context = "fonctionnel"
+
+[[actions]]
+id = "affiner-backlog"
+label = "Affiner les éléments du backlog"
+skill = "affiner-backlog"
+mode = "chat"
+context = "backlog"
+
+[[actions]]
+id = "decouper-backlog"
+label = "Découper en issues"
+skill = "decouper-backlog"
+mode = "chat"
+context = "backlog"
 
 [[actions]]
 id = "rediger-fonctionnel"

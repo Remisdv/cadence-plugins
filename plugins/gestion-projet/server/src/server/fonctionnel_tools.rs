@@ -120,7 +120,7 @@ impl GestionProjet {
 
     /// État des issues liées (numéro → titre, état, avancement), lu en une liste de toutes les
     /// issues du dépôt (5 pages de 100 au plus).
-    async fn linked_issue_states(&self, repo: &str, wanted: &[u32]) -> Value {
+    pub(super) async fn linked_issue_states(&self, repo: &str, wanted: &[u32]) -> Value {
         let mut out = serde_json::Map::new();
         if wanted.is_empty() {
             return Value::Object(out);
@@ -265,7 +265,7 @@ impl GestionProjet {
     }
 
     #[tool(
-        description = "Lie des issues GitHub à une fonctionnalité de l'architecture fonctionnelle (`feature` + `add_issues` / `remove_issues`) et/ou fixe une maquette (`maquette` = id d'un artefact design, chaîne vide pour la retirer) : celle d'un bloc (`block`, l'app cliquable qui réunit ses écrans) et/ou celle d'écrans (`page`, `pages` : les écrans dessinés dans cette maquette). Modifie seulement ces champs, sur la dernière version (un commit sur la branche par défaut). À appeler après avoir créé les issues d'une fonctionnalité (skill fonctionnel-vers-issues), dessiné un écran dans la maquette de son bloc (skill generer-maquette), ou regroupé d'anciennes maquettes d'écran dans celle du bloc.",
+        description = "Lie des issues GitHub à une fonctionnalité de l'architecture fonctionnelle (`feature` + `add_issues` / `remove_issues`) et/ou fixe une maquette (`maquette` = id d'un artefact design, chaîne vide pour la retirer) : celle d'un bloc (`block`, l'app cliquable qui réunit ses écrans) et/ou celle d'écrans (`page`, `pages` : les écrans dessinés dans cette maquette). Modifie seulement ces champs, sur la dernière version (un commit sur la branche par défaut). À appeler après avoir créé les issues d'une fonctionnalité (avant le backlog), dessiné un écran dans la maquette de son bloc (skill generer-maquette), ou regroupé d'anciennes maquettes d'écran dans celle du bloc.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true)
     )]
     async fn fonctionnel_link(&self, Parameters(p): Parameters<FonctionnelLinkParams>) -> ToolResult {
