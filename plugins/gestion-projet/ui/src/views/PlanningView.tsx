@@ -41,7 +41,13 @@ import {
   dayWidth,
   daysBetween,
   ganttRange,
+  dropAt,
   ganttRows,
+  isChronological,
+  movePhase,
+  moveTask,
+  phaseOrder,
+  sortByStart,
   initials,
   isWeekend,
   monthBands,
@@ -141,6 +147,8 @@ export function PlanningView() {
             tasks: planning.tasks.map((t) => (t.id === task.id ? { ...t, ...dates } : t)),
           })
         }
+        onReorder={(tasks) => void save({ ...planning, tasks })}
+        onPhases={(phases) => void save({ ...planning, phases })}
       />
     );
 
@@ -154,6 +162,17 @@ export function PlanningView() {
         {planning && planning.tasks.length > 0 && (
           <>
             <SegmentedTabs items={zooms} value={zoom} onChange={setZoom} label="Échelle" />
+            {!isChronological(planning.tasks) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="calendar"
+                title="Remet les tâches de chaque phase dans l'ordre de leur date de début"
+                onClick={() => void save({ ...planning, tasks: sortByStart(planning.tasks) })}
+              >
+                Trier par date
+              </Button>
+            )}
             {planning.people.length > 0 && (
               <Select
                 size="sm"
@@ -241,6 +260,44 @@ export function PlanningView() {
   );
 }
 
+type RowDrag = {
+  kind: "task" | "phase";
+  /** Id de la tâche, ou nom de la phase. */
+  id: string;
+  /** Ligne de départ, ligne survolée et sa moitié basse. */
+  from: number;
+  index: number;
+  lower: boolean;
+};
+
+/** Poignée d'une ligne : glisser pour la déplacer (visible au survol de la ligne). */
+function Grip({
+  label,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+}: {
+  label: string;
+  onPointerDown: (e: ReactPointerEvent) => void;
+  onPointerMove: (e: ReactPointerEvent) => void;
+  onPointerUp: () => void;
+}) {
+  return (
+    <span
+      role="button"
+      tabIndex={-1}
+      aria-label={label}
+      title="Glisser pour réordonner"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      className="flex h-full w-4 shrink-0 cursor-grab touch-none items-center justify-center text-[11px] leading-none tracking-[-2px] text-tx3 opacity-0 transition-opacity group-hover/row:opacity-100 active:cursor-grabbing"
+    >
+      ⋮⋮
+    </span>
+  );
+}
+
 type Drag = {
   id: string;
   mode: "move" | "start" | "end";
@@ -255,12 +312,18 @@ function Gantt({
   person,
   onOpen,
   onMove,
+  onReorder,
+  onPhases,
 }: {
   planning: Planning;
   zoom: Zoom;
   person: string;
   onOpen: (task: PlanningTask) => void;
   onMove: (task: PlanningTask, dates: { start: string; end: string }) => void;
+  /** Nouvel ordre des tâches (glisser une ligne par sa poignée). */
+  onReorder: (tasks: PlanningTask[]) => void;
+  /** Nouvel ordre des phases (glisser un en-tête de phase). */
+  onPhases: (phases: string[]) => void;
 }) {
   const today = todayIso();
   const dw = dayWidth[zoom];
@@ -312,6 +375,60 @@ function Gantt({
     else if (d.delta !== 0) onMove(task, shiftTask(task, d.mode, d.delta));
   };
 
+  // Glisser une ligne (tâche ou phase) par sa poignée : la ligne survolée et sa moitié.
+  const canvas = useRef<HTMLDivElement>(null);
+  const [rowDrag, setRowDrag] = useState<RowDrag | null>(null);
+  const rowDragRef = useRef<RowDrag | null>(null);
+  const grab = (e: ReactPointerEvent, kind: RowDrag["kind"], id: string, index: number) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const d = { kind, id, from: index, index, lower: false };
+    rowDragRef.current = d;
+    setRowDrag(d);
+  };
+  const hover = (e: ReactPointerEvent) => {
+    const d = rowDragRef.current;
+    const box = canvas.current?.getBoundingClientRect();
+    if (!d || !box) return;
+    const rel = e.clientY - box.top - HEADER;
+    const index = Math.max(0, Math.min(rows.length - 1, Math.floor(rel / ROW)));
+    const lower = rel - index * ROW > ROW / 2;
+    // Près du bord, la liste défile.
+    const sc = scroller.current;
+    if (sc) {
+      const r = sc.getBoundingClientRect();
+      if (e.clientY < r.top + HEADER + 24) sc.scrollTop -= 12;
+      else if (e.clientY > r.bottom - 24) sc.scrollTop += 12;
+    }
+    if (index === d.index && lower === d.lower) return;
+    const next = { ...d, index, lower };
+    rowDragRef.current = next;
+    setRowDrag(next);
+  };
+  const release = () => {
+    const d = rowDragRef.current;
+    rowDragRef.current = null;
+    setRowDrag(null);
+    if (!d || (d.index === d.from && !d.lower)) return;
+    if (d.kind === "task") {
+      const drop = dropAt(rows, d.index, d.lower);
+      if (drop) onReorder(moveTask(planning.tasks, d.id, drop));
+      return;
+    }
+    const row = rows[d.index];
+    if (!row) return;
+    const over = row.kind === "phase" ? row.phase : row.task.phase;
+    const order = phaseOrder(planning.tasks, planning.phases);
+    const before =
+      row.kind === "phase" && !d.lower ? over : (order[order.indexOf(over) + 1] ?? null);
+    const next = movePhase(planning.tasks, planning.phases, d.id, before);
+    if (next.join("\n") !== order.filter((p) => p !== "").join("\n")) onPhases(next);
+  };
+  // Ligne de dépôt : au-dessus de la ligne survolée, ou en dessous (moitié basse).
+  const dropY = rowDrag && HEADER + (rowDrag.index + (rowDrag.lower ? 1 : 0)) * ROW;
+
   const todayX = x(today);
   const bands = zoom === "month" ? [] : monthBands(range.start, range.days);
   const marks = ticks(range.start, range.days, zoom);
@@ -322,7 +439,13 @@ function Gantt({
       ref={scroller}
       className="min-h-0 grow overflow-auto rounded-card border border-line bg-panel"
     >
-      <div className="relative" style={{ width: LABEL + width, height }}>
+      <div ref={canvas} className="relative" style={{ width: LABEL + width, height }}>
+        {dropY !== null && (
+          <div
+            className="pointer-events-none absolute z-40 h-[2px] bg-clay"
+            style={{ top: dropY - 1, left: 0, width: LABEL + width }}
+          />
+        )}
         {/* En-tête : mois puis graduations. */}
         <div
           className="sticky top-0 z-20 flex border-b border-line bg-panel"
@@ -447,9 +570,19 @@ function Gantt({
                 style={{ top, height: ROW, width: LABEL + width }}
               >
                 <div
-                  className="sticky left-0 z-20 flex h-full items-center gap-2 border-r border-line bg-p2 px-3 text-caption font-semibold tracking-[0.04em] text-tx2 uppercase"
+                  className="group/row sticky left-0 z-20 flex h-full items-center gap-2 border-r border-line bg-p2 pr-3 pl-1 text-caption font-semibold tracking-[0.04em] text-tx2 uppercase"
                   style={{ width: LABEL }}
                 >
+                  {r.phase ? (
+                    <Grip
+                      label={`Déplacer la phase ${r.phase}`}
+                      onPointerDown={(e) => grab(e, "phase", r.phase, i)}
+                      onPointerMove={hover}
+                      onPointerUp={release}
+                    />
+                  ) : (
+                    <span className="w-4" />
+                  )}
                   {r.phase || "Sans phase"}
                   <span className="font-normal text-tx3 normal-case">· {r.count}</span>
                 </div>
@@ -468,19 +601,32 @@ function Gantt({
               className="absolute flex items-center"
               style={{ top, height: ROW, width: LABEL + width }}
             >
-              <button
-                type="button"
-                onClick={() => onOpen(t)}
-                className="sticky left-0 z-20 flex h-full items-center gap-2 border-r border-b border-line bg-panel px-3 text-left hover:bg-p2"
+              <div
+                className={cn(
+                  "group/row sticky left-0 z-20 flex h-full items-center border-r border-b border-line bg-panel pl-1 hover:bg-p2",
+                  rowDrag?.id === t.id && "bg-clay-d",
+                )}
                 style={{ width: LABEL }}
               >
-                <span className="min-w-0 grow truncate text-body-sm text-tx">{t.name}</span>
-                {t.issue ? <span className="mono text-tiny text-tx3">#{t.issue}</span> : null}
-                <span className="mono shrink-0 text-tiny text-tx3">
-                  {formatDay(d.start)}
-                  {t.milestone ? "" : ` → ${formatDay(d.end)}`}
-                </span>
-              </button>
+                <Grip
+                  label={`Déplacer ${t.name}`}
+                  onPointerDown={(e) => grab(e, "task", t.id, i)}
+                  onPointerMove={hover}
+                  onPointerUp={release}
+                />
+                <button
+                  type="button"
+                  onClick={() => onOpen(t)}
+                  className="flex h-full min-w-0 grow items-center gap-2 pr-3 text-left"
+                >
+                  <span className="min-w-0 grow truncate text-body-sm text-tx">{t.name}</span>
+                  {t.issue ? <span className="mono text-tiny text-tx3">#{t.issue}</span> : null}
+                  <span className="mono shrink-0 text-tiny text-tx3">
+                    {formatDay(d.start)}
+                    {t.milestone ? "" : ` → ${formatDay(d.end)}`}
+                  </span>
+                </button>
+              </div>
               <div className="relative h-full" style={{ width }}>
                 {t.milestone ? (
                   <div

@@ -10,6 +10,7 @@ import { DocumentsView } from "./views/DocumentsView";
 import { FonctionnelView } from "./views/FonctionnelView";
 import { IssuesView } from "./views/IssuesView";
 import { IssueView } from "./views/IssueView";
+import { NotesView } from "./views/NotesView";
 import { PlanningView } from "./views/PlanningView";
 import { PullRequestsView } from "./views/PullRequestsView";
 import { QuestionsView } from "./views/QuestionsView";
@@ -66,6 +67,8 @@ export function App() {
       return <VersionsView params={route.params ?? {}} />;
     case "planning":
       return <PlanningView />;
+    case "notes":
+      return <NotesView />;
     case "documents":
       return <DocumentsView params={route.params ?? {}} />;
     case "reunions":

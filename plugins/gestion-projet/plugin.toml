@@ -1,7 +1,7 @@
 api = 1
 id = "gestion-projet"
 name = "Gestion de projet"
-version = "0.13.0"
+version = "0.14.0"
 description = "Issues GitHub, kanban, roadmap, sprints, versions et pull requests d'un dépôt (choisi ou créé depuis l'app), avec des skills pour compléter, implémenter et livrer."
 authors = ["Rémi Lhuillier"]
 icon = "icon.svg"
@@ -78,6 +78,14 @@ id = "versions"
 title = "Versions"
 icon = "tag"
 section = "Planification"
+
+# Bloc-notes : idées, brouillons et pense-bêtes de l'équipe, en Markdown libre ;
+# <documents>/Notes/notes.json (et NOTES.md) sur la branche par défaut, enregistré tout seul.
+[[ui.views]]
+id = "notes"
+title = "Bloc-notes"
+icon = "pen"
+section = "Conception"
 
 # Documents du projet (cahier des charges, sujet, missions, données…), rangés dans le dépôt
 # (docs/intern) ; l'IA y pioche pour créer des issues.

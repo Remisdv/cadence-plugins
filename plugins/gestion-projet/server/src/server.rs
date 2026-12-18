@@ -75,6 +75,7 @@ use crate::{
 mod artefacts_tools;
 mod backlog_tools;
 mod fonctionnel_tools;
+mod notes_tools;
 mod questions_tools;
 mod reunions_tools;
 
@@ -944,6 +945,7 @@ impl GestionProjet {
                 + Self::artefacts_router()
                 + Self::fonctionnel_router()
                 + Self::backlog_router()
+                + Self::notes_router()
                 + Self::questions_router(),
         })
     }

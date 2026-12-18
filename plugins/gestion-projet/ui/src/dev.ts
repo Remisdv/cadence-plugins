@@ -32,6 +32,7 @@ import { artefactTools } from "./dev-artefacts";
 import { demoLinks, demoSequences, demoServices } from "./dev-archi";
 import { fonctionnelTools } from "./dev-fonctionnel";
 import { questionsTools } from "./dev-questions";
+import { notesTools } from "./dev-notes";
 import { reunionsTools } from "./dev-reunions";
 
 const params = new URLSearchParams(location.search);
@@ -1616,6 +1617,7 @@ export const devHost: MockHostOptions = {
     ...artefactTools(designs, designPage),
     ...reunionsTools,
     ...questionsTools,
+    ...notesTools,
     ...fonctionnelTools({
       issue: (n) => {
         const i = issues.find((x) => x.repo === "RemiSDV/cadence" && x.number === n);

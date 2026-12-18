@@ -366,6 +366,8 @@ export const views = {
   roadmap: { title: "Roadmap", icon: "roadmap" },
   versions: { title: "Versions", icon: "tag" },
   planning: { title: "Planning", icon: "calendar" },
+  /** Bloc-notes : idées, brouillons et pense-bêtes de l'équipe. */
+  notes: { title: "Bloc-notes", icon: "pen" },
   documents: { title: "Documents", icon: "folder" },
   /** Architecture fonctionnelle (blocs, rôles, pages, fonctionnalités, données, flux). */
   fonctionnel: { title: "Architecture fonctionnelle", icon: "pen" },
