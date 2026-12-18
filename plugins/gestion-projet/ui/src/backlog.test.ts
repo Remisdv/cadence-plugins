@@ -126,6 +126,11 @@ describe("groupItems / filterItems / countByStatus", () => {
       "libre",
     ]);
   });
+  it("avec toutes les fonctionnalités, même sans élément", () => {
+    expect(
+      groupItems(items, features, true).map((g) => g.feature?.id ?? g.missing ?? "libre"),
+    ).toEqual(["f1", "f2", "f3", "perdue", "libre"]);
+  });
   it("filtre par texte, statut et fonctionnalité", () => {
     const issues = { "1": issue(1, "open", "todo") };
     expect(

@@ -98,8 +98,9 @@ le rythme réel de l'équipe.
 | <img src="../../docs/captures/gestion-projet-planning.png" alt="Planning" width="420"> | <img src="../../docs/captures/gestion-projet-pull-requests.png" alt="Pull requests" width="420"> |
 
 Le **Planning** est un Gantt libre : phases d'étude, de conception, de développement, de recette et
-de lancement, avec les personnes, les dépendances et l'avancement. « Planifier avec l'IA » le
-propose à partir des issues. **Pull requests** liste les PR avec leur CI, leurs revues, leur
+de lancement, avec les personnes, les dépendances et l'avancement. On glisse une barre pour la
+déplacer, et une ligne par sa poignée pour réordonner les tâches (ou les phases) ; « Trier par
+date » remet l'ordre chronologique. « Planifier avec l'IA » le propose à partir des issues. **Pull requests** liste les PR avec leur CI, leurs revues, leur
 version et l'issue liée.
 
 ### 6. L'architecture et les maquettes sont dans le dépôt
@@ -123,7 +124,14 @@ priorité et critères, puis chaque élément se découpe en issues (« Créatio
 « Créer une issue » préremplie et liée d'office — ou demander à l'IA de rédiger le backlog,
 d'affiner des éléments ou de les découper en issues estimées, après votre accord. L'état d'un
 élément se choisit (« À affiner », « Prêt »), puis se déduit de ses issues (découpé, en cours,
-fait). Il est enregistré dans `architecture/backlog.json` et `BACKLOG.md`.
+fait). Toutes les fonctionnalités de l'architecture fonctionnelle y figurent, rangées par bloc,
+même celles qui n'ont pas encore d'élément. Il est enregistré dans `architecture/backlog.json` et
+`BACKLOG.md`.
+
+Le **Bloc-notes** garde les idées, brouillons et pense-bêtes de l'équipe, en Markdown libre, avec
+des étiquettes et des notes épinglées. Chaque note s'enregistre toute seule dans le dépôt
+(`docs/intern/Notes/notes.json` et `NOTES.md`) ; « Créer des issues » transforme une idée mûre en
+issues, après votre accord.
 
 La vue **Architecture technique** est un canvas : on y pose des cartes de services avec le logo de leur
 techno (plus de 600 technos de dev et de data, embarquées), des zones (« Serveur OVH », « Cluster

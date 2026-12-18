@@ -236,10 +236,12 @@ export interface ItemGroup {
 export function groupItems(
   items: readonly BacklogItem[],
   features: readonly BacklogFeature[],
+  /** Garder aussi les fonctionnalités sans élément (groupes vides, pour en ajouter). */
+  all = false,
 ): ItemGroup[] {
   const known = features
     .map((f) => ({ feature: f, missing: null, items: items.filter((x) => x.feature === f.id) }))
-    .filter((g) => g.items.length > 0);
+    .filter((g) => all || g.items.length > 0);
   const ids = new Set(features.map((f) => f.id));
   const lost = [...new Set(items.map((x) => x.feature).filter((f) => f && !ids.has(f)))].map(
     (f) => ({ feature: null, missing: f!, items: items.filter((x) => x.feature === f) }),

@@ -54,6 +54,9 @@ const notifyError = (e: unknown) =>
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
+/** Préférence gardée dans l'iframe : afficher les fonctionnalités sans élément. */
+const ALL_FEATURES_KEY = "gestion-projet.backlog.toutes";
+
 export function BacklogView({ params }: { params: Record<string, string> }) {
   const { repos, repo, ready, error } = useSelection();
   const [tick, setTick] = useState(0);
@@ -88,6 +91,13 @@ export function BacklogView({ params }: { params: Record<string, string> }) {
   const [selected, setSelected] = useState<string | null>(params.item ?? null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [creating, setCreating] = useState<BacklogItem | null>(null);
+  const [allFeatures, setAllFeatures] = useState(
+    () => localStorage.getItem(ALL_FEATURES_KEY) !== "0",
+  );
+  const toggleAll = (on: boolean) => {
+    setAllFeatures(on);
+    localStorage.setItem(ALL_FEATURES_KEY, on ? "1" : "0");
+  };
   // Arrivée depuis l'architecture fonctionnelle (« Backlog » d'une fonctionnalité).
   useEffect(() => {
     if (params.feature !== undefined) setFilters((f) => ({ ...f, feature: params.feature! }));
@@ -162,7 +172,14 @@ export function BacklogView({ params }: { params: Record<string, string> }) {
 
   const items = draft?.items ?? [];
   const visible = filterItems(items, filters, issues);
-  const groups = groupItems(visible, features);
+  // Toutes les fonctionnalités (même sans élément), sauf pendant une recherche ou un filtre d'état.
+  const showAll =
+    allFeatures && !filters.query.trim() && !filters.status && filters.feature !== "libre";
+  const groups = groupItems(
+    visible,
+    showAll && filters.feature ? features.filter((f) => f.id === filters.feature) : features,
+    showAll,
+  );
   // Fonctionnalité filtrée sans élément : son groupe vide, pour en ajouter.
   const lonely =
     filters.feature &&
@@ -313,6 +330,8 @@ export function BacklogView({ params }: { params: Record<string, string> }) {
           <div className="flex min-h-0 grow max-[820px]:flex-col">
             <div className="flex min-w-0 grow flex-col">
               <Toolbar
+                allFeatures={allFeatures}
+                onAllFeatures={toggleAll}
                 filters={filters}
                 setFilters={setFilters}
                 features={features}
@@ -355,7 +374,10 @@ export function BacklogView({ params }: { params: Record<string, string> }) {
                 </div>
               )}
               <div className="min-h-0 grow overflow-y-auto px-5 py-4">
-                {items.length === 0 && !lonely && filters.feature !== "libre" ? (
+                {items.length === 0 &&
+                !lonely &&
+                filters.feature !== "libre" &&
+                (!showAll || features.length === 0) ? (
                   <Empty
                     hasFeatures={features.length > 0}
                     canAi={!needSave}
@@ -365,42 +387,55 @@ export function BacklogView({ params }: { params: Record<string, string> }) {
                 ) : groups.length === 0 ? (
                   <p className="text-body-sm text-tx3">Aucun élément ne correspond aux filtres.</p>
                 ) : (
-                  <div className="flex flex-col gap-4">
-                    {groups.map((g) => (
-                      <Group
-                        key={g.feature?.id ?? g.missing ?? "libre"}
-                        feature={g.feature}
-                        missing={g.missing}
-                        count={g.feature ? (loaded.by_feature[g.feature.id] ?? 0) : null}
-                        onAdd={(title) => add(title, g.feature)}
-                        onOpenFeature={
-                          g.feature ? () => void cadence.navigate("fonctionnel") : undefined
-                        }
-                      >
-                        {g.items.map((x) => (
-                          <ItemRow
-                            key={x.id}
-                            repo={loaded.repo}
-                            item={x}
-                            status={itemStatus(x, issues)}
-                            issues={issues}
-                            roleName={roleName}
-                            active={x.id === selected}
-                            picked={picked.has(x.id)}
-                            canUp={order.indexOf(x.id) > 0}
-                            canDown={order.indexOf(x.id) < order.length - 1}
-                            onSelect={() => setSelected(x.id)}
-                            onPick={() =>
-                              setPicked((s) => {
-                                const next = new Set(s);
-                                if (!next.delete(x.id)) next.add(x.id);
-                                return next;
-                              })
+                  <div className="flex flex-col gap-3">
+                    {groups.map((g, gi) => (
+                      <div key={g.feature?.id ?? g.missing ?? "libre"} className="contents">
+                        {g.feature && g.feature.block !== groups[gi - 1]?.feature?.block && (
+                          <BlockHeading
+                            name={g.feature.block_name}
+                            first={gi === 0}
+                            canAi={!needSave}
+                            onAi={() =>
+                              repo &&
+                              ai("rediger-backlog", featuresContext(repo, g.feature!.block, []))
                             }
-                            onMove={(delta) => setDraft(moveItem(draft, x.id, delta, order))}
                           />
-                        ))}
-                      </Group>
+                        )}
+                        <Group
+                          feature={g.feature}
+                          story={g.feature ? featureStory(g.feature, roleName) : ""}
+                          missing={g.missing}
+                          count={g.feature ? (loaded.by_feature[g.feature.id] ?? 0) : null}
+                          onAdd={(title) => add(title, g.feature)}
+                          onOpenFeature={
+                            g.feature ? () => void cadence.navigate("fonctionnel") : undefined
+                          }
+                        >
+                          {g.items.map((x) => (
+                            <ItemRow
+                              key={x.id}
+                              repo={loaded.repo}
+                              item={x}
+                              status={itemStatus(x, issues)}
+                              issues={issues}
+                              roleName={roleName}
+                              active={x.id === selected}
+                              picked={picked.has(x.id)}
+                              canUp={order.indexOf(x.id) > 0}
+                              canDown={order.indexOf(x.id) < order.length - 1}
+                              onSelect={() => setSelected(x.id)}
+                              onPick={() =>
+                                setPicked((s) => {
+                                  const next = new Set(s);
+                                  if (!next.delete(x.id)) next.add(x.id);
+                                  return next;
+                                })
+                              }
+                              onMove={(delta) => setDraft(moveItem(draft, x.id, delta, order))}
+                            />
+                          ))}
+                        </Group>
+                      </div>
                     ))}
                   </div>
                 )}
@@ -459,12 +494,16 @@ export function BacklogView({ params }: { params: Record<string, string> }) {
 /* ---------- Barre de filtres ---------- */
 
 function Toolbar({
+  allFeatures,
+  onAllFeatures,
   filters,
   setFilters,
   features,
   counts,
   total,
 }: {
+  allFeatures: boolean;
+  onAllFeatures: (on: boolean) => void;
   filters: BacklogFilters;
   setFilters: (f: BacklogFilters) => void;
   features: BacklogFeature[];
@@ -504,6 +543,17 @@ function Toolbar({
             </optgroup>
           ))}
         </Select>
+        <label
+          className="flex cursor-pointer items-center gap-1.5 text-caption text-tx2"
+          title="Afficher aussi les fonctionnalités qui n'ont pas encore d'élément (masquées pendant une recherche ou un filtre d'état)"
+        >
+          <input
+            type="checkbox"
+            checked={allFeatures}
+            onChange={(e) => onAllFeatures(e.target.checked)}
+          />
+          Toutes les fonctionnalités
+        </label>
         <div className="grow" />
         <span className="text-caption text-tx3">{plural(total, "élément")}</span>
       </div>
@@ -568,6 +618,7 @@ function StatusChip({
 
 function Group({
   feature,
+  story,
   missing,
   count,
   onAdd,
@@ -575,6 +626,8 @@ function Group({
   children,
 }: {
   feature: BacklogFeature | null;
+  /** User story de la fonctionnalité, en une ligne. */
+  story: string;
   missing: string | null;
   count: number | null;
   onAdd: (title: string) => void;
@@ -586,7 +639,6 @@ function Group({
       <header className="flex flex-wrap items-center gap-2 border-b border-line bg-p2 px-3.5 py-2">
         {feature ? (
           <>
-            <span className="text-caption text-tx3">{feature.block_name} ›</span>
             <button
               type="button"
               className="min-w-0 truncate text-body-sm font-semibold text-tx hover:text-clay"
@@ -611,7 +663,14 @@ function Group({
         )}
         <div className="grow" />
         {count !== null && (
-          <span className="text-caption text-tx3">{plural(count, "élément")}</span>
+          <span className={cn("text-caption", count ? "text-tx3" : "text-amber")}>
+            {count ? plural(count, "élément") : "aucun élément"}
+          </span>
+        )}
+        {story && (
+          <p className="w-full truncate text-caption text-tx3" title={story}>
+            {story}
+          </p>
         )}
       </header>
       <div className="flex flex-col">{children}</div>
@@ -1176,6 +1235,47 @@ function Help({ counts }: { counts: Record<ItemStatus, number> }) {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Story d'une fonctionnalité en une ligne (« En tant que …, je veux … afin de … »). */
+function featureStory(f: BacklogFeature, roleName: (id: string) => string): string {
+  if (!f.want) return "";
+  const who = f.role ? `En tant que ${roleName(f.role)}, je veux` : "Je veux";
+  return `${who} ${f.want}${f.benefit ? ` afin de ${f.benefit}` : ""}.`;
+}
+
+/** Nom d'un bloc de l'architecture fonctionnelle, au-dessus de ses fonctionnalités. */
+function BlockHeading({
+  name,
+  first,
+  canAi,
+  onAi,
+}: {
+  name: string;
+  first: boolean;
+  canAi: boolean;
+  onAi: () => void;
+}) {
+  return (
+    <div className={cn("flex items-center gap-2", !first && "mt-3")}>
+      <h2 className="text-caption font-semibold tracking-[0.06em] text-tx2 uppercase">{name}</h2>
+      <div className="h-px grow bg-line" />
+      <Button
+        size="xs"
+        variant="ghost"
+        icon="sparkle"
+        disabled={!canAi}
+        title={
+          canAi
+            ? "L'IA propose les éléments des fonctionnalités de ce bloc ; vous validez"
+            : "Enregistrez d'abord vos modifications : l'IA lit le dépôt"
+        }
+        onClick={onAi}
+      >
+        Rédiger avec l'IA
+      </Button>
     </div>
   );
 }

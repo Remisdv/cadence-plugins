@@ -15,6 +15,7 @@ mod fake_github;
 mod fonctionnel;
 mod github;
 mod model;
+mod notes;
 mod planning;
 mod projet;
 mod pulls;

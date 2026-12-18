@@ -4,8 +4,13 @@ import {
   addDays,
   daysBetween,
   ganttRange,
+  dropAt,
   ganttRows,
   initials,
+  isChronological,
+  movePhase,
+  moveTask,
+  sortByStart,
   isWeekend,
   mondayOf,
   monthBands,
@@ -74,8 +79,8 @@ describe("planning (Gantt)", () => {
     );
     expect(rows.map((r) => (r.kind === "phase" ? `[${r.phase}]` : r.task.id))).toEqual([
       "[Étude]",
-      "etude1",
       "etude2",
+      "etude1",
       "[Développement]",
       "dev",
       "[]",
@@ -96,5 +101,66 @@ describe("planning (Gantt)", () => {
     expect(uniqueId("Étude de marché", ["etude-de-marche"])).toBe("etude-de-marche-2");
     expect(uniqueId("!!!", [])).toBe("tache");
     expect(initials("Rémi Lhuillier")).toBe("RL");
+  });
+});
+
+describe("ordre du planning", () => {
+  const tasks = [
+    task("a", "Étude", "2026-10-19", "2026-10-20"),
+    task("b", "Étude", "2026-10-21", "2026-10-22"),
+    task("c", "Dev", "2026-10-23", "2026-10-30"),
+    task("d", "", "2026-10-01", "2026-10-02"),
+  ];
+  const ids = (ts: PlanningTask[]) => ts.map((t) => `${t.id}:${t.phase}`);
+
+  it("déplace une tâche avant une autre, en prenant sa phase", () => {
+    expect(ids(moveTask(tasks, "b", { before: "a" }))).toEqual([
+      "b:Étude",
+      "a:Étude",
+      "c:Dev",
+      "d:",
+    ]);
+    expect(ids(moveTask(tasks, "a", { before: "c" }))).toEqual(["b:Étude", "a:Dev", "c:Dev", "d:"]);
+    expect(moveTask(tasks, "a", { before: "a" })).toBe(tasks);
+  });
+
+  it("à la fin d'une phase, même vide", () => {
+    expect(ids(moveTask(tasks, "c", { endOf: "Étude" }))).toEqual([
+      "a:Étude",
+      "b:Étude",
+      "c:Étude",
+      "d:",
+    ]);
+    expect(ids(moveTask(tasks, "a", { endOf: "Recette" }))).toEqual([
+      "b:Étude",
+      "c:Dev",
+      "d:",
+      "a:Recette",
+    ]);
+  });
+
+  it("point de dépôt d'après la ligne survolée", () => {
+    const rows = ganttRows(tasks, ["Étude", "Dev"]);
+    // [Étude] a b [Dev] c [] d
+    expect(dropAt(rows, 1, false)).toEqual({ before: "a" });
+    expect(dropAt(rows, 1, true)).toEqual({ before: "b" });
+    expect(dropAt(rows, 2, true)).toEqual({ endOf: "Étude" });
+    expect(dropAt(rows, 3, false)).toEqual({ before: "c" });
+    expect(dropAt(rows, 99, true)).toEqual({ endOf: "" });
+  });
+
+  it("déplace une phase", () => {
+    expect(movePhase(tasks, ["Étude", "Dev"], "Dev", "Étude")).toEqual(["Dev", "Étude"]);
+    expect(movePhase(tasks, ["Étude"], "Étude", null)).toEqual(["Dev", "Étude"]);
+    expect(movePhase(tasks, ["Étude", "Dev"], "", null)).toEqual(["Étude", "Dev"]);
+  });
+
+  it("trie par date", () => {
+    const shuffled = moveTask(tasks, "b", { before: "a" });
+    // Phase par phase : « d » (sans phase) peut commencer avant « a ».
+    expect(isChronological(tasks)).toBe(true);
+    expect(isChronological(shuffled)).toBe(false);
+    expect(sortByStart(shuffled).map((t) => t.id)).toEqual(["d", "a", "b", "c"]);
+    expect(isChronological(sortByStart(shuffled))).toBe(true);
   });
 });

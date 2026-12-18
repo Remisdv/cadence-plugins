@@ -105,16 +105,21 @@ export function monthBands(
 export type GanttRow =
   { kind: "phase"; phase: string; count: number } | { kind: "task"; task: PlanningTask };
 
-/** Lignes : phases dans l'ordre déclaré (puis les autres, « Sans phase » en dernier), tâches par début. */
-export function ganttRows(tasks: PlanningTask[], phases: string[]): GanttRow[] {
+/** Phases dans l'ordre d'affichage : déclarées, puis celles des tâches, « Sans phase » en dernier. */
+export function phaseOrder(tasks: PlanningTask[], phases: string[]): string[] {
   const seen = [...phases];
   for (const t of tasks) if (!seen.includes(t.phase)) seen.push(t.phase);
-  const ordered = [...seen.filter((p) => p !== ""), ...(seen.includes("") ? [""] : [])];
+  return [...seen.filter((p) => p !== ""), ...(seen.includes("") ? [""] : [])];
+}
+
+/**
+ * Lignes : phases dans l'ordre d'affichage, et dans chacune les tâches dans l'ordre du planning
+ * (rangé à la main, en glissant ; « Trier par date » le remet dans l'ordre chronologique).
+ */
+export function ganttRows(tasks: PlanningTask[], phases: string[]): GanttRow[] {
   const rows: GanttRow[] = [];
-  for (const phase of ordered) {
-    const items = tasks
-      .filter((t) => t.phase === phase)
-      .sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
+  for (const phase of phaseOrder(tasks, phases)) {
+    const items = tasks.filter((t) => t.phase === phase);
     if (items.length === 0) continue;
     rows.push({ kind: "phase", phase, count: items.length });
     for (const task of items) rows.push({ kind: "task", task });
@@ -161,4 +166,84 @@ export function shiftTask(
   }
   const end = addDays(task.end, delta);
   return { start: task.start, end: end < task.start ? task.start : end };
+}
+
+/* ---------- Ordre des tâches et des phases ---------- */
+
+/** Où déposer une tâche glissée : avant une tâche, ou à la fin d'une phase. */
+export type TaskDrop = { before: string } | { endOf: string };
+
+/**
+ * Déplace une tâche dans l'ordre du planning. Déposée avant une autre tâche, elle prend sa phase ;
+ * déposée sur une phase, elle passe à la fin de celle-ci.
+ */
+export function moveTask(tasks: PlanningTask[], id: string, drop: TaskDrop): PlanningTask[] {
+  const moving = tasks.find((t) => t.id === id);
+  if (!moving) return tasks;
+  if ("before" in drop && drop.before === id) return tasks;
+  const rest = tasks.filter((t) => t.id !== id);
+  if ("before" in drop) {
+    const at = rest.findIndex((t) => t.id === drop.before);
+    if (at < 0) return tasks;
+    const next = { ...moving, phase: rest[at]!.phase };
+    return [...rest.slice(0, at), next, ...rest.slice(at)];
+  }
+  const next = { ...moving, phase: drop.endOf };
+  const last = rest.map((t) => t.phase).lastIndexOf(drop.endOf);
+  const at = last >= 0 ? last + 1 : rest.length;
+  return [...rest.slice(0, at), next, ...rest.slice(at)];
+}
+
+/**
+ * Déplace une phase avant une autre (`before` absent : à la fin) ; rend la liste complète des
+ * phases, dans le nouvel ordre (« Sans phase » reste en dernier).
+ */
+export function movePhase(
+  tasks: PlanningTask[],
+  phases: string[],
+  phase: string,
+  before: string | null,
+): string[] {
+  const order = phaseOrder(tasks, phases).filter((p) => p !== "");
+  if (phase === "" || phase === before || !order.includes(phase)) return order;
+  const rest = order.filter((p) => p !== phase);
+  const at = before === null || before === "" ? rest.length : rest.indexOf(before);
+  return [
+    ...rest.slice(0, at < 0 ? rest.length : at),
+    phase,
+    ...rest.slice(at < 0 ? rest.length : at),
+  ];
+}
+
+/** Tâches remises dans l'ordre chronologique (début, puis nom), phase par phase. */
+export function sortByStart(tasks: PlanningTask[]): PlanningTask[] {
+  return [...tasks].sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
+}
+
+/** Dans chaque phase, les tâches sont-elles déjà dans l'ordre de leur début ? */
+export function isChronological(tasks: PlanningTask[]): boolean {
+  const last = new Map<string, string>();
+  for (const t of tasks) {
+    const prev = last.get(t.phase);
+    if (prev !== undefined && t.start < prev) return false;
+    last.set(t.phase, t.start);
+  }
+  return true;
+}
+
+/**
+ * Point de dépôt d'après la ligne survolée (`index` dans `rows`, `lower` : moitié basse) : avant
+ * une tâche, après elle (avant la suivante de sa phase, sinon fin de phase), ou sur une phase.
+ */
+export function dropAt(rows: GanttRow[], index: number, lower: boolean): TaskDrop | null {
+  const row = rows[Math.max(0, Math.min(rows.length - 1, index))];
+  if (!row) return null;
+  if (row.kind === "phase") {
+    // Sur l'en-tête : en tête de la phase (avant sa première tâche).
+    const first = rows[rows.indexOf(row) + 1];
+    return first?.kind === "task" ? { before: first.task.id } : { endOf: row.phase };
+  }
+  if (!lower) return { before: row.task.id };
+  const next = rows[rows.indexOf(row) + 1];
+  return next?.kind === "task" ? { before: next.task.id } : { endOf: row.task.phase };
 }
