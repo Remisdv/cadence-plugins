@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cadence, isCadenceError, type Route } from "@cadence/plugin-sdk";
 import { Callout, Spinner } from "@cadence/ui";
 import { isViewId } from "./domain";
+import { ViewBoundary } from "./ViewBoundary";
 import { ArchitectureView } from "./views/ArchitectureView";
 import { ArtefactsView } from "./views/ArtefactsView";
 import { BacklogView } from "./views/BacklogView";
@@ -48,6 +49,16 @@ export function App() {
     );
   }
 
+  // Une clé par vue : changer d'écran repart d'un filet de sécurité neuf.
+  return (
+    <ViewBoundary key={route.view}>
+      <Screen route={route} />
+    </ViewBoundary>
+  );
+}
+
+/** Écran de la route. */
+function Screen({ route }: { route: Route }): ReactNode {
   const id = route.view;
   switch (id) {
     case "sprint":

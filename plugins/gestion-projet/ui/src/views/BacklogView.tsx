@@ -57,6 +57,15 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? man
 /** Préférence gardée dans l'iframe : afficher les fonctionnalités sans élément. */
 const ALL_FEATURES_KEY = "gestion-projet.backlog.toutes";
 
+/** Préférence lue sans faire planter l'écran : l'iframe de Cadence peut refuser le stockage. */
+function readAllFeatures(): boolean {
+  try {
+    return localStorage.getItem(ALL_FEATURES_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
 export function BacklogView({ params }: { params: Record<string, string> }) {
   const { repos, repo, ready, error } = useSelection();
   const [tick, setTick] = useState(0);
@@ -91,12 +100,14 @@ export function BacklogView({ params }: { params: Record<string, string> }) {
   const [selected, setSelected] = useState<string | null>(params.item ?? null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [creating, setCreating] = useState<BacklogItem | null>(null);
-  const [allFeatures, setAllFeatures] = useState(
-    () => localStorage.getItem(ALL_FEATURES_KEY) !== "0",
-  );
+  const [allFeatures, setAllFeatures] = useState(readAllFeatures);
   const toggleAll = (on: boolean) => {
     setAllFeatures(on);
-    localStorage.setItem(ALL_FEATURES_KEY, on ? "1" : "0");
+    try {
+      localStorage.setItem(ALL_FEATURES_KEY, on ? "1" : "0");
+    } catch {
+      // Stockage indisponible dans l'iframe de Cadence : le choix vaut pour cette visite.
+    }
   };
   // Arrivée depuis l'architecture fonctionnelle (« Backlog » d'une fonctionnalité).
   useEffect(() => {
