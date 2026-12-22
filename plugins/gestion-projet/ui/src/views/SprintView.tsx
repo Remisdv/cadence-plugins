@@ -14,12 +14,13 @@
  * puis par priorité) ; on coche des issues ou on les glisse sur le tableau du sprint ; une carte
  * « À faire » se retire du sprint (`sprint_issues`).
  *
- * Les conversations lancées depuis le sprint (« Développer le sprint », « Implémenter », « Relire »)
+ * Les conversations de développement et de revue se lancent dans le plugin Développement ; celles
+ * lancées depuis le sprint (avant ce plugin, ou par lui avec le groupe du sprint)
  * portent le groupe `sprint:<repo>:<n° du milestone>` : Cadence les masque du chat global, la
  * section « Conversations du sprint » les liste (`conversations.list`) et les ouvre ; celles d'un
  * sprint terminé restent accessibles depuis sa ligne dans « Sprints terminés ». La colonne
- * « En revue » se sélectionne : « Relire » une tâche ou « Relire la sélection » ouvre une seule
- * conversation `relire-valider` (revue, accord de l'utilisateur, puis fusion et clôture) ; la PR de
+ * « En revue » se sélectionne : « Revue » d'une tâche ou « Ouvrir les revues » mène au plugin
+ * Développement (revues en plusieurs passes, CI locale, fusion) ; la PR de
  * chaque tâche est celle qui la déclare fermer ou dont la branche la nomme (`feat/<n>-…`).
  *
  * Fraîcheur (N08, N09) : tout l'écran se relit après chacune de ses écritures, à l'événement
@@ -59,9 +60,7 @@ import {
   conversationStatus,
   isStarted,
   priorityInfo,
-  reviewContext,
   sprintGroup,
-  withGroup,
   type BacklogList,
   statusUpdate,
   type Issue,
@@ -121,10 +120,11 @@ import {
 } from "../planning";
 import { pullRequestFor } from "../issues";
 import { useConversations, type ConversationsState } from "../useConversations";
-import { isSyncFor, POLL_MS, refreshWhenDone, useLiveRefresh } from "../useLiveRefresh";
+import { isSyncFor, POLL_MS, useLiveRefresh } from "../useLiveRefresh";
 import { useSelection } from "../useRepos";
 import { useAssignees, useMe } from "../useAssignees";
 import { useTool } from "../useTool";
+import { openDev, reviewIssue } from "../devPlugin";
 
 const notifyError = (e: unknown) =>
   void cadence.notify(isCadenceError(e) ? e.message : String(e), "error");
@@ -166,19 +166,15 @@ function writeSeen(seen: Set<string>) {
 type SprintRef = Pick<Version, "number" | "title">;
 
 /**
- * Lance « Développer le sprint » sur un dépôt, rattaché au sprint affiché s'il est connu ; l'écran
- * se relit à la fin de l'exécution (`onDone`).
+ * « Développer le sprint » : dans le plugin Développement (espaces de travail), qui propose de
+ * lancer le développement des issues à faire du sprint.
  */
-function developSprint(repo: string, sprint: SprintRef | null | undefined, onDone: () => void) {
-  const group = sprint ? sprintGroup(repo, sprint) : null;
-  cadence
-    .runAction("developper-sprint", { type: "sprint", repo, ...withGroup(group) })
-    .then((runId) => refreshWhenDone(runId, onDone))
-    .catch(notifyError);
+function developSprint(_repo: string, _sprint: SprintRef | null | undefined, _onDone: () => void) {
+  void openDev("espaces", { sprint: "1" });
 }
 
 const DEVELOP_TITLE =
-  "L'IA développe les issues à faire du sprint, par priorité : une PR par issue";
+  "Plugin Développement : l'IA développe les issues à faire du sprint, par priorité, une PR par issue";
 
 export function SprintView() {
   const { repos, repo, shown, ready, error } = useSelection();
@@ -1095,7 +1091,7 @@ function Sprint({
   const pulls = useTool<PullRequestList>("list_pull_requests", { repo, state: "open" }, refreshKey);
   const openPulls = pulls.data?.repo === repo ? pulls.data.pull_requests : [];
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
-  const [launching, setLaunching] = useState(false);
+  const launching = false;
   const inReview = issues.filter((i) => i.status === "review");
   // La sélection ne garde que les tâches encore en revue (après un rafraîchissement).
   const selected = new Set([...picked].filter((n) => inReview.some((i) => i.number === n)));
@@ -1105,28 +1101,11 @@ function Sprint({
       if (!next.delete(issue.number)) next.add(issue.number);
       return next;
     });
+  // Les revues se font dans le plugin Développement (une issue, ou toutes celles en revue).
   const review = async (tasks: Issue[]) => {
-    if (tasks.length === 0) return;
-    setLaunching(true);
-    try {
-      // Liste pas encore lue (ou en erreur) : on la lit maintenant, la revue reçoit la PR.
-      const list =
-        pulls.data?.repo === repo
-          ? openPulls
-          : (await cadence.call<PullRequestList>("list_pull_requests", { repo, state: "open" }))
-              .pull_requests;
-      const items = tasks.map((i) => ({
-        issue: i.number,
-        pr: pullRequestFor(list, i)?.number ?? null,
-      }));
-      const runId = await cadence.runAction("relire-valider", reviewContext(repo, items, group));
-      refreshWhenDone(runId, onChanged);
-      setPicked(new Set());
-    } catch (e) {
-      notifyError(e);
-    } finally {
-      setLaunching(false);
-    }
+    if (tasks.length === 1) await reviewIssue(tasks[0]!);
+    else if (tasks.length > 1) await openDev("revues");
+    setPicked(new Set());
   };
   const reviewControls = {
     selected,
@@ -1355,7 +1334,7 @@ function Sprint({
                 {plural(selected.size, "tâche sélectionnée", "tâches sélectionnées")}
               </span>
               <span className="text-caption text-tx3">
-                une seule conversation relit tout, puis fusionne après votre accord
+                revues de code et de conformité, CI locale et fusion : plugin Développement
               </span>
               <div className="grow" />
               <Button
@@ -1373,7 +1352,7 @@ function Sprint({
                 disabled={launching}
                 onClick={() => void review(inReview.filter((i) => selected.has(i.number)))}
               >
-                Relire la sélection ({selected.size})
+                Ouvrir les revues ({selected.size})
               </Button>
             </div>
           )}
@@ -1659,9 +1638,8 @@ function SprintConversations({
       )}
       {!error && conversations !== null && list.length === 0 && (
         <p className="mt-2 text-caption leading-[1.6] text-tx3">
-          Aucune conversation pour ce sprint. « Développer le sprint », « Implémenter » une issue du
-          sprint et « Relire » une tâche en revue ouvrent ici leurs conversations, hors du chat
-          global.
+          Aucune conversation pour ce sprint. Le développement et les revues se lancent depuis le
+          plugin Développement (espaces de travail par issue).
         </p>
       )}
       {list.length > 0 && (

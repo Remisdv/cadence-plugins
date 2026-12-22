@@ -130,6 +130,9 @@ function seed(): Fonctionnel {
                 "Mail de confirmation envoyé",
               ],
               pages: ["ec-catalogue", "ec-panier"],
+              need: 19,
+              need_note:
+                "Cœur du besoin : commander seul, sans appeler son commercial (cahier des charges § 2.1).",
               access: { client: "ecriture", commercial: "lecture" },
               issues: [157],
             },
@@ -146,6 +149,9 @@ function seed(): Fonctionnel {
               pages: ["ec-commandes"],
               access: { client: "lecture", commercial: "lecture", admin: "lecture" },
               issues: [149, 156],
+              need: 16,
+              need_note:
+                "Demandé à chaque atelier : savoir quand la commande arrive (réunion du 12/11).",
             },
           ),
           feature(
@@ -243,6 +249,9 @@ function seed(): Fonctionnel {
               pages: ["bo-commandes", "bo-preparation"],
               access: { operateur: "ecriture", admin: "lecture" },
               issues: [163],
+              need: 18,
+              need_note:
+                "Sans bon de préparation, l'entrepôt ne peut pas expédier (cahier des charges § 4).",
             },
           ),
           feature(
@@ -273,7 +282,12 @@ function seed(): Fonctionnel {
             "voir le chiffre d'affaires et les ruptures du jour",
             "réagir avant la fin de journée",
             "could",
-            { pages: ["bo-tableau"], access: { admin: "lecture", commercial: "lecture" } },
+            {
+              pages: ["bo-tableau"],
+              access: { admin: "lecture", commercial: "lecture" },
+              need: 7,
+              need_note: "Souhaité par la direction, sans urgence (réunion du 26/11).",
+            },
           ),
         ],
         entities: [

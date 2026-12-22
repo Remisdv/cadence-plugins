@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "smol-toml";
 import {
@@ -18,9 +18,7 @@ import {
   planningContext,
   priorityInfo,
   statusUpdate,
-  pullsContext,
   repoShortName,
-  reviewContext,
   sprintGroup,
   views,
   withGroup,
@@ -79,18 +77,15 @@ describe("manifeste : onboarding, détail d'issue, document", () => {
   });
 });
 
-describe("manifeste : actions de sprint", () => {
-  it("déclare « Relire et valider » en chat, contexte review, avec son skill", () => {
+describe("manifeste : le développement est dans le plugin Développement", () => {
+  it("ne déclare plus d'action de développement ni de relecture", () => {
     const manifest = parse(
       readFileSync(new URL("../../plugin.toml", import.meta.url), "utf8"),
-    ) as any;
-    const action = manifest.actions.find((a: { id: string }) => a.id === "relire-valider");
-    expect(action).toMatchObject({ skill: "relire-valider", mode: "chat", context: "review" });
-    const skill = readFileSync(
-      new URL("../../skills/relire-valider/SKILL.md", import.meta.url),
-      "utf8",
-    );
-    expect(skill).toMatch(/^---\r?\nname: relire-valider\r?\n/);
+    ) as { actions: { id: string }[] };
+    const ids = manifest.actions.map((a) => a.id);
+    for (const id of ["implementer-issue", "developper-sprint", "relire-valider", "relire-pr"])
+      expect(ids).not.toContain(id);
+    expect(existsSync(new URL("../../skills/relire-valider", import.meta.url))).toBe(false);
   });
 });
 
@@ -111,29 +106,6 @@ describe("groupes de conversations", () => {
       issue: 4,
       group,
     });
-  });
-
-  it("construit le contexte de la revue groupée", () => {
-    const group = sprintGroup("me/app", { number: 3, title: "0.3.0" });
-    expect(
-      reviewContext(
-        "me/app",
-        [
-          { issue: 42, pr: 51 },
-          { issue: 43, pr: null },
-        ],
-        group,
-      ),
-    ).toEqual({
-      type: "review",
-      repo: "me/app",
-      items: [
-        { issue: 42, pr: 51 },
-        { issue: 43, pr: null },
-      ],
-      group,
-    });
-    expect(reviewContext("me/app", [])).not.toHaveProperty("group");
   });
 
   it("décrit une conversation : issues, état, IA", () => {
@@ -232,22 +204,14 @@ describe("actions : jamais d'un clic depuis la barre du plugin", () => {
 
   it("construit des contextes du type déclaré par l'action", () => {
     const declared = Object.fromEntries(manifest().actions.map((a) => [a.id, a.context]));
-    expect(pullsContext("me/app", [52, 51, 52]).type).toBe(declared["relire-pr"]);
     expect(architectureContext("me/app").type).toBe(declared["adapter-architecture"]);
     expect(planningContext("me/app").type).toBe(declared["planifier"]);
     expect(designRequestContext("me/app", "Écran de connexion")?.type).toBe(
       declared["creer-design"],
     );
-    // SprintView lance `developper-sprint` avec `{ type: "sprint", repo, group? }`.
-    expect(declared["developper-sprint"]).toBe("sprint");
-  });
-
-  it("relit seulement les PR choisies, sans doublon", () => {
-    expect(pullsContext("me/app", [52, 51, 52])).toEqual({
-      type: "pulls",
-      repo: "me/app",
-      pulls: [51, 52],
-    });
+    // Le développement et les revues sont passés au plugin Développement.
+    for (const id of ["implementer-issue", "developper-sprint", "relire-valider", "relire-pr"])
+      expect(declared[id], id).toBeUndefined();
   });
 
   it("n'envoie le service ou le design que s'il est choisi", () => {

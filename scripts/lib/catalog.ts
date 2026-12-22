@@ -20,7 +20,7 @@ import { TARGETS } from "./targets";
  * communauté n'y figure pas ; l'ajouter passe par la revue d'une pull request, comme le reste.
  * Le drapeau n'est posé que pour le catalogue du dépôt officiel, jamais pour celui d'un fork.
  */
-export const OFFICIAL_PLUGINS: readonly string[] = ["documents", "exemple", "gestion-projet"];
+export const OFFICIAL_PLUGINS: readonly string[] = ["developpement", "documents", "exemple", "gestion-projet"];
 
 /** Vrai si le plugin `id` du catalogue publié depuis `repo` est un plugin officiel. */
 export function isOfficial(repo: string, id: string): boolean {
@@ -58,6 +58,8 @@ export interface CatalogEntry {
   icon: string | null;
   /** Services de Cadence activés (`repos`). */
   services: Service[];
+  /** Plugins à installer avant celui-ci (révision 1.4) ; vide sans dépendance. */
+  depends: string[];
   /**
    * Outils externes nécessaires (révision 1.2) : `[[requires]]` fusionné avec les outils des
    * services activés, un par outil (vide pour un manifeste antérieur à la révision 1.1).
@@ -178,6 +180,7 @@ export function catalogEntry(
     color: manifest.color ?? null,
     icon: railIcon(manifest),
     services: manifest.services ?? [],
+    depends: manifest.depends ?? [],
     requires: effectiveRequires(manifest),
     views: (manifest.ui?.views ?? [])
       .filter((v) => !v.hidden)

@@ -53,6 +53,10 @@ export interface FFeature {
   access: Record<string, Access>;
   /** Issues GitHub liées. */
   issues: number[];
+  /** Besoin du client sur 20 (à quel point il en a besoin, il la veut) ; absent : pas notée. */
+  need?: number | null;
+  /** Justification de la note, sources citées. */
+  need_note?: string;
 }
 
 export interface FEntity {
@@ -237,6 +241,8 @@ export function prepare(f: Partial<Fonctionnel> | null | undefined): Fonctionnel
         pages: x.pages ?? [],
         access: x.access ?? {},
         issues: x.issues ?? [],
+        need: x.need ?? null,
+        need_note: x.need_note ?? "",
       })),
       entities: (b.entities ?? []).map((e) => ({
         ...e,
@@ -779,4 +785,30 @@ export function overviewStats(f: Fonctionnel, issues: Record<string, LinkedIssue
     linked: features.filter((x) => x.issues.length > 0).length,
     done: features.filter((x) => featureProgress(x, issues) === "terminee").length,
   };
+}
+
+/* ---------- Besoin client (sur 20) ---------- */
+
+export const MAX_NEED = 20;
+
+/** Niveau d'une note de besoin client : libellé et couleur. */
+export function needMeta(need: number): { label: string; tone: BadgeTone } {
+  if (need >= 16) return { label: "Très attendue", tone: "green" };
+  if (need >= 11) return { label: "Attendue", tone: "blue" };
+  if (need >= 6) return { label: "Secondaire", tone: "amber" };
+  return { label: "Peu attendue", tone: "neutral" };
+}
+
+/** Note saisie (« 14 », « 14,5 » arrondi) bornée à 0–20 ; `null` si vide ou illisible. */
+export function parseNeed(text: string): number | null {
+  const n = Number(text.trim().replace(",", "."));
+  if (!text.trim() || !Number.isFinite(n)) return null;
+  return Math.max(0, Math.min(MAX_NEED, Math.round(n)));
+}
+
+/** Moyenne des notes d'un bloc (fonctionnalités notées), arrondie au dixième ; `null` sans note. */
+export function blockNeed(b: Pick<FBlock, "features">): number | null {
+  const notes = b.features.map((x) => x.need).filter((n): n is number => typeof n === "number");
+  if (!notes.length) return null;
+  return Math.round((notes.reduce((s, n) => s + n, 0) / notes.length) * 10) / 10;
 }

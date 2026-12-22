@@ -167,6 +167,14 @@ describe("événements", () => {
     expect(routes).toEqual(["issues"]);
     expect(cadence.route).toEqual({ view: "issues", params: { number: "4" } });
     expect(cadence.theme["--color-clay"]).toBe("#d97757");
+
+    // Vue d'un autre plugin : la route de cet écran ne change pas.
+    await cadence.navigate("espaces", { issue: "12" }, { plugin: "developpement" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(host.navigations).toEqual([
+      { plugin: "developpement", view: "espaces", params: { issue: "12" } },
+    ]);
+    expect(cadence.route?.view).toBe("issues");
   });
 });
 

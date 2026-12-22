@@ -4,7 +4,7 @@
  * binaires commités).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, extname, join, relative } from "node:path";
+import { basename, dirname, extname, join, relative } from "node:path";
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import { ICON_NAMES } from "../../packages/ui/src/icons/names";
 import {
@@ -273,6 +273,25 @@ export function validatePlugin(dir: string, dirName = basename(dir)): Report {
   report.id = m.id;
 
   if (m.id !== dirName) errors.push(`id « ${m.id} » différent du dossier « ${dirName} »`);
+
+  /* Dépendances entre plugins : des plugins du dépôt, sans boucle. */
+  for (const dep of m.depends ?? []) {
+    if (dep === m.id) errors.push("depends : un plugin ne dépend pas de lui-même");
+    else if (!existsSync(join(dirname(dir), dep, "plugin.toml"))) {
+      errors.push(`depends : « ${dep} » n'est pas un plugin du dépôt (plugins/${dep}/)`);
+    } else {
+      try {
+        const other = parseManifestText(
+          readFileSync(join(dirname(dir), dep, "plugin.toml"), "utf8"),
+        ) as Manifest;
+        if ((other.depends ?? []).includes(m.id)) {
+          errors.push(`depends : « ${dep} » dépend déjà de « ${m.id} » (boucle)`);
+        }
+      } catch {
+        // Manifeste de la dépendance illisible : signalé par sa propre validation.
+      }
+    }
+  }
   if (!existsSync(join(dir, "README.md"))) errors.push("README.md absent");
   if (m.icon && !existsSync(join(dir, m.icon))) errors.push(`icône ${m.icon} introuvable`);
 

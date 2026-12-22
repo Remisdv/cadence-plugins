@@ -289,7 +289,8 @@ export interface Methods {
   "conversations.list": { params: ConversationQuery; result: ConversationInfo[] };
   "conversations.get": { params: { id: string }; result: ConversationDetail };
   "conversations.open": { params: { id: string }; result: null };
-  navigate: { params: Route; result: null };
+  /** `plugin` : vue d'un autre plugin installé (révision 1.4 de Cadence). */
+  navigate: { params: Route & { plugin?: string }; result: null };
   notify: { params: { message: string; kind: NotifyKind }; result: null };
   openExternal: { params: { url: string }; result: null };
   pickFiles: { params: PickFilesOptions; result: string[] };

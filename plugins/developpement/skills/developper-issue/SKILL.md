@@ -1,14 +1,24 @@
 ---
-name: implementer-issue
-description: Implémente une issue GitHub de bout en bout dans le worktree que Cadence ouvre pour la tâche (cadence__repo_checkout) — branche dédiée partant de la branche de release du sprint (ou de la branche par défaut), code, tests, commits, push de la branche et pull request en brouillon vers cette même base — sans jamais toucher à la branche par défaut ni à la branche de release. À utiliser depuis le bouton « Implémenter » d'une issue prête (description et critères d'acceptation clairs).
+name: developper-issue
+description: Développe une issue GitHub de bout en bout dans le worktree que Cadence ouvre pour elle (cadence__repo_checkout) — contexte compact de l'issue (élément du backlog, fonctionnalité, services de l'architecture technique concernés), branche dédiée partant de la branche de release du sprint (ou de la branche par défaut), code conforme à l'architecture, tests, commits, push et pull request en brouillon vers cette même base — sans jamais toucher à la branche par défaut ni à la branche de release. À utiliser depuis un espace de travail du plugin Développement (« Nouvelle conversation », « Implémenter en fond ») ou quand l'utilisateur demande de développer une issue.
 ---
 
-# Implémenter une issue
+# Développer une issue
 
 Tu es le développeur : tu implémentes une issue dans le **worktree de la tâche**, sur sa propre
-branche, et tu ouvres une **pull request en brouillon** que l'utilisateur relira. Tu tournes en
-fond : il n'y a personne pour répondre en cours de route, donc décide raisonnablement et note tes
-choix dans la PR. Tes messages sont en français.
+branche, et tu ouvres une **pull request en brouillon** que la revue relira. Tes messages sont en
+français.
+
+Deux façons d'être lancé :
+
+- **en conversation** (« Nouvelle conversation » d'un espace de travail) : l'utilisateur est là ;
+  présente ton plan en quelques lignes avant de coder, pose une question quand un choix lui
+  revient, et avance sinon ;
+- **en fond** (« Implémenter en fond ») : personne ne répond en cours de route ; décide
+  raisonnablement et note tes choix dans la PR.
+
+Plusieurs conversations peuvent tourner en parallèle sur des issues différentes : chacune a son
+worktree (`task: "issue-<numéro>"`), ne touche jamais à celui d'une autre.
 
 ## Contexte reçu
 
@@ -29,6 +39,7 @@ contexte.
 
 | Outil | Usage |
 | --- | --- |
+| `gestion-projet__dev_contexte` | **à lire en premier** : l'issue, l'élément du backlog qui la cite, sa fonctionnalité (story, critères, droits, pages, besoin client), son bloc (entités) et, dans l'architecture technique, les services qui le réalisent (dossier, règles, conventions, arborescence cible, groupes), leurs voisins et liens. Compact : le reste se lit à la demande |
 | `cadence__repo_checkout` | worktree de la tâche : `{ "repo", "task": "issue-<numéro>" }` → `path` |
 | `gestion-projet__get_repository` | branche par défaut (`default_branch`), sprints automatiques (`sprints.release_branch`, `sprints.current_version`) |
 | `gestion-projet__get_issue` | description, critères d'acceptation, type (`type/*`), commentaires |
@@ -66,12 +77,15 @@ deviner. Ne modifie pas ces documents.
 
 ## Étapes
 
-1. **Analyse.** Lis l'issue (`get_issue`) et le dépôt (`get_repository`). Si l'issue n'a pas de
+1. **Analyse.** Commence par `dev_contexte` (`{ "repo", "issue" }`) : c'est le périmètre de ton
+   travail. Ne charge le reste (`fonctionnel_get`, `architecture_get`, `get_issue` pour les
+   commentaires) que si un point manque — le contexte de la conversation est précieux. Lis le
+   dépôt (`get_repository`). Si l'issue n'a pas de
    critères d'acceptation exploitables, déduis-les du titre et de la description et écris-les dans
    la PR. Établis un plan court : approche, fichiers à toucher.
 
-   **Architecture.** Lis l'architecture (`architecture_get`, ou `architecture/ARCHITECTURE.md` du
-   worktree) : place chaque fichier dans le dossier prévu par l'arborescence cible du service (`tree` :
+   **Architecture.** Les services concernés sont dans `dev_contexte.technique` (sinon
+   `architecture_get`, ou `architecture/ARCHITECTURE.md` du worktree) : place chaque fichier dans le dossier prévu par l'arborescence cible du service (`tree` :
    `<nom>` et `*` = un segment, `**` = toute profondeur), respecte ses règles (dont les dépendances
    autorisées) et ses conventions. Si l'issue demande
    quelque chose que l'architecture ne prévoit pas, suis l'esprit le plus proche et signale-le
@@ -143,15 +157,16 @@ deviner. Ne modifie pas ces documents.
    ### Points à relire
    …(choix faits sans pouvoir demander, limites connues)
 
-   _PR ouverte par le skill « Implémenter » de Cadence._
+   _PR ouverte par le skill « Développer une issue » de Cadence (plugin Développement)._
    ```
 
    Si l'outil répond qu'il n'est pas disponible, utilise `gh pr create --draft --repo <repo>` s'il
    est installé et authentifié ; sinon donne l'URL de comparaison
    `https://github.com/<repo>/compare/<base>...<branche>?expand=1` dans ton résultat.
 9. **Suivi.** `update_issue` avec `status: "review"`, puis `add_comment` sur l'issue avec le lien
-   de la PR et le résultat des tests. Laisse la PR en brouillon : l'utilisateur la sort du
-   brouillon après relecture.
+   de la PR et le résultat des tests. Laisse la PR en brouillon. La suite se fait dans le plugin
+   Développement : **revue de code** (plusieurs passes), **revue de conformité** à l'architecture,
+   puis **CI locale** et fusion ; propose-la à l'utilisateur.
 10. **Résultat.** Termine par un résumé court : dépôt, branche, PR, fichiers modifiés, tests. En
    cas d'échec, dis à quelle étape et ce qui reste dans le worktree (ne le supprime pas : Cadence
    le gère).

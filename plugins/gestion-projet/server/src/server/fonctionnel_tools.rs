@@ -1,6 +1,7 @@
 //! Outils MCP de l'architecture fonctionnelle : `fonctionnel_get` (lecture complète, ouverte à
 //! l'IA), `fonctionnel_save` (document complet, un commit sur la branche par défaut, contrôle par
-//! `sha`) et `fonctionnel_link` (lier des issues à une fonctionnalité, une maquette à une page).
+//! `sha`), `fonctionnel_link` (lier des issues à une fonctionnalité, une maquette à une page) et
+//! `fonctionnel_noter` (note de besoin client sur 20).
 //! Modèle et rendu Markdown : `crate::fonctionnel`.
 
 use super::*;
@@ -51,6 +52,27 @@ pub struct FonctionnelLinkParams {
     pub block: Option<String>,
     /// Maquette : `id` d'un artefact design (list_artefacts) ; chaîne vide : retirer.
     pub maquette: Option<String>,
+}
+
+/// Note de besoin client d'une fonctionnalité.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct NeedScore {
+    /// Fonctionnalité notée (`id`).
+    pub feature: String,
+    /// Besoin du client sur 20 (à quel point il en a besoin, à quel point il la veut) ; absent ou
+    /// `null` : retirer la note.
+    pub need: Option<u8>,
+    /// Justification courte, sources citées (« cahier des charges § 3.2 », « réunion du 12/11 »).
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FonctionnelNoterParams {
+    /// Dépôt `owner/name` parmi les dépôts suivis.
+    pub repo: String,
+    /// Notes à enregistrer, une par fonctionnalité.
+    pub scores: Vec<NeedScore>,
 }
 
 /// Document lu sur la branche par défaut : (branche, sha du JSON, document) ; `None` s'il n'existe pas.
@@ -353,6 +375,59 @@ impl GestionProjet {
             .await,
         )
     }
+
+    #[tool(
+        description = "Enregistre la note de besoin client (sur 20) de fonctionnalités de l'architecture fonctionnelle : à quel point le client en a besoin, à quel point il la veut (20 : indispensable à ses yeux, 0 : il n'en a pas l'usage), avec une justification qui cite ses sources. Modifie seulement ces notes, sur la dernière version (un commit sur la branche par défaut). `need` absent : retire la note. Une IA ne l'appelle qu'après avoir montré les notes et obtenu l'accord de l'utilisateur (skill noter-besoin).",
+        annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true)
+    )]
+    async fn fonctionnel_noter(&self, Parameters(p): Parameters<FonctionnelNoterParams>) -> ToolResult {
+        respond(
+            async {
+                let repo = self.repo(&p.repo)?;
+                if p.scores.is_empty() {
+                    bail!("Aucune note à enregistrer (`scores` vide).");
+                }
+                let stored = self.load_fonctionnel(&repo).await?;
+                let mut doc = stored.doc.ok_or_else(|| {
+                    anyhow!("Le dépôt n'a pas encore d'architecture fonctionnelle : créez-la d'abord (fonctionnel_save).")
+                })?;
+                let mut titles = Vec::new();
+                for sc in &p.scores {
+                    let id = sc.feature.trim();
+                    if sc.need.is_some_and(|n| n > fonctionnel::MAX_NEED) {
+                        bail!("« {id} » : le besoin client se note sur {} (reçu {}).", fonctionnel::MAX_NEED, sc.need.unwrap_or_default());
+                    }
+                    let (_, x) = fonctionnel::feature_mut(&mut doc, id).ok_or_else(|| {
+                        anyhow!("Fonctionnalité introuvable : « {id} ». Appelez fonctionnel_get pour la liste.")
+                    })?;
+                    x.need = sc.need;
+                    x.need_note = sc.note.trim().to_string();
+                    titles.push(x.title.clone());
+                }
+                fonctionnel::normalize(&mut doc);
+                fonctionnel::validate(&doc)?;
+                let message = if titles.len() == 1 {
+                    format!("besoin client de « {} »", titles[0])
+                } else {
+                    format!("besoin client de {} fonctionnalités", titles.len())
+                };
+                let (commit, sha) = self.write_fonctionnel(&repo, &stored.branch, &doc, &message).await?;
+                let scored: Vec<Value> = p
+                    .scores
+                    .iter()
+                    .filter_map(|sc| {
+                        doc.blocks
+                            .iter()
+                            .flat_map(|b| b.features.iter())
+                            .find(|x| x.id == sc.feature.trim())
+                            .map(|x| json!({ "id": x.id, "title": x.title, "need": x.need, "need_note": x.need_note }))
+                    })
+                    .collect();
+                Ok(json!({ "repo": repo, "sha": sha, "commit": commit, "features": scored }))
+            }
+            .await,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -437,6 +512,57 @@ mod tests {
         }))
         .await
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn scores_the_client_need_of_features() {
+        let (s, fake) = super::super::tests::crm().await;
+        data(&save(&s, None, doc()).await);
+        let scored = data(
+            &s.fonctionnel_noter(Parameters(FonctionnelNoterParams {
+                repo: CRM.into(),
+                scores: vec![NeedScore {
+                    feature: "ec-suivi".into(),
+                    need: Some(17),
+                    note: "Demandé en priorité (cahier des charges § 2).".into(),
+                }],
+            }))
+            .await
+            .unwrap(),
+        );
+        assert_eq!(scored["features"][0]["need"], 17);
+        let md =
+            String::from_utf8(fake.lock().unwrap().files()["architecture/FONCTIONNEL.md"].clone()).unwrap();
+        assert!(md.contains("besoin client **17/20**"), "{md}");
+        assert!(md.contains("Besoin : Demandé en priorité"), "{md}");
+        let read = data(&get(&s, None).await);
+        assert_eq!(read["fonctionnel"]["blocks"][0]["features"][0]["need"], 17);
+        assert_eq!(read["stats"]["features_scored"], 1);
+
+        let too_high = s
+            .fonctionnel_noter(Parameters(FonctionnelNoterParams {
+                repo: CRM.into(),
+                scores: vec![NeedScore {
+                    feature: "ec-suivi".into(),
+                    need: Some(21),
+                    note: String::new(),
+                }],
+            }))
+            .await
+            .unwrap();
+        assert!(error(&too_high).contains("sur 20"));
+        let unknown = s
+            .fonctionnel_noter(Parameters(FonctionnelNoterParams {
+                repo: CRM.into(),
+                scores: vec![NeedScore {
+                    feature: "rien".into(),
+                    need: Some(3),
+                    note: String::new(),
+                }],
+            }))
+            .await
+            .unwrap();
+        assert!(error(&unknown).contains("introuvable"));
     }
 
     #[tokio::test]

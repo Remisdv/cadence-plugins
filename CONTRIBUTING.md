@@ -55,6 +55,8 @@ Les mêmes règles valent pour modifier un plugin existant, officiel ou non.
   propre jeton. Pour toucher au code, ses skills appellent `cadence__repo_checkout`, qui renvoie
   le worktree ouvert à l'IA pour la session : l'IA n'est jamais lancée dans un dépôt. La
   validation avertit d'un usage du service sans déclaration.
+- **Dépendances entre plugins** : un plugin qui s'appuie sur un autre (ses outils, ses données)
+  le déclare dans `depends = ["<id>"]` ; la dépendance doit être un plugin du dépôt.
 - **Dépendances externes** : tout outil externe que le plugin utilise (`git`, `gh`, `claude`,
   `codex`, `opencode`, `node`) est déclaré dans `[[requires]]`, avec une `reason` en français
   (affichée à l'utilisateur avant l'installation), `optional = true` si le plugin s'en passe en
@@ -63,7 +65,11 @@ Les mêmes règles valent pour modifier un plugin existant, officiel ou non.
   serveur trouve leurs exécutables dans `CADENCE_TOOLS` (id → chemin absolu) et ne les lance
   jamais par leur seul nom. Un plugin n'installe rien lui-même : Cadence propose l'installation et
   la connexion, sur un clic de l'utilisateur (`cadence.tools.ensure` côté écran). Pas de
-  dépendance hors du registre : pour en ajouter une, ouvrez d'abord une issue.
+  dépendance hors du registre : pour en ajouter une, ouvrez d'abord une issue. Seule exception :
+  le **runner de CI locale** du plugin Développement lance les commandes que le dépôt de
+  l'utilisateur déclare pour sa CI (`.cadence/ci.yml`, ou les étapes `run:` de ses workflows
+  GitHub), par le shell du système, dans le worktree, et seulement sur une action explicite de
+  l'utilisateur ; son README le dit.
 - **Version incrémentée** : toute modification d'un plugin déjà publié monte sa `version`
   (semver) dans `plugin.toml`. La CI compare avec la branche cible et refuse sinon. C'est cette
   nouvelle version qui déclenche la release `<id>-v<version>` après fusion.

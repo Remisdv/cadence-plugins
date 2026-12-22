@@ -1,6 +1,6 @@
 ---
 name: developper-sprint
-description: Développe les issues « à faire » du sprint en cours, l'une après l'autre, par priorité et en respectant les dépendances — pour chacune, le travail du skill « Implémenter » (worktree, branche depuis la release du sprint, code conforme à l'architecture, tests, PR en brouillon, issue passée en revue). À utiliser depuis le bouton « Développer le sprint » ou quand l'utilisateur demande de développer le sprint ou plusieurs issues.
+description: Développe les issues « à faire » du sprint en cours, l'une après l'autre, par priorité et en respectant les dépendances — pour chacune, le travail du skill « Développer une issue » (contexte compact de l'issue, worktree, branche depuis la release du sprint, code conforme à l'architecture, tests, PR en brouillon, issue passée en revue). À utiliser depuis « Développer le sprint » (plugin Développement) ou quand l'utilisateur demande de développer le sprint ou plusieurs issues.
 ---
 
 # Développer le sprint
@@ -16,7 +16,7 @@ est rattachée au sprint) : ignore-le.
 
 ## Outils
 
-Ceux du skill « Implémenter » (`cadence__repo_checkout`, `gestion-projet__get_repository`,
+Ceux du skill « Développer une issue » (`gestion-projet__dev_contexte`, `cadence__repo_checkout`, `gestion-projet__get_repository`,
 `get_issue`, `update_issue`, `create_pull_request`, `add_comment`, `architecture_get`,
 `list_artefacts`, `get_artefact`), plus :
 
@@ -50,12 +50,12 @@ Ceux du skill « Implémenter » (`cadence__repo_checkout`, `gestion-projet__get
    dépendance fusionnée). Présente le plan dans le chat (ordre, SP, dépendances, issues
    reportées) et **attends le feu vert** — l'utilisateur peut retirer des issues ou limiter le
    nombre.
-3. **Une issue après l'autre**, en suivant exactement les étapes du skill « Implémenter » :
+3. **Une issue après l'autre**, en suivant exactement les étapes du skill « Développer une issue » :
    - worktree `issue-<numéro>`, branche `<type>/<numéro>-<slug>` créée **depuis
      `origin/<branche de release du sprint>`**, toujours : **jamais depuis la branche d'une autre
      issue**, même si deux issues touchent le même fichier. Une PR empilée sur la branche d'une
      autre est fermée par GitHub quand celle-ci est fusionnée et sa branche supprimée ; deux
-     branches parallèles qui se chevauchent se règlent à la fusion (« Relire et valider »).
+     branches parallèles qui se chevauchent se règlent à la fusion (après la revue et la CI locale).
      `git switch -c <branche> origin/<release>` après `git fetch origin`, puis vérifie
      `git merge-base --is-ancestor origin/<release> HEAD` ;
    - `status: "doing"`, code conforme à l'architecture et au design, tests, conformité du diff ;
@@ -71,7 +71,7 @@ Ceux du skill « Implémenter » (`cadence__repo_checkout`, `gestion-projet__get
 ## Compte rendu
 
 Tableau : issue, SP, PR (lien), tests, état ; total des SP livrés en PR ; issues laissées et
-pourquoi. Propose ensuite « Relire les PR » pour les faire relire et fusionner.
+pourquoi. Propose ensuite, dans le plugin Développement, la **revue de code** de chaque PR, puis la **CI locale** et la fusion.
 
 ## Questions en suspens
 

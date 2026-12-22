@@ -51,6 +51,12 @@
       "description": "Couleur de la tuile du plugin dans le rail (couleurs du kit). Facultative : sans elle, Cadence tire une couleur stable de l'identifiant.",
       "enum": ["clay", "blue", "green", "purple", "amber", "red"]
     },
+    "depends": {
+      "description": "Plugins dont celui-ci dépend (identifiants du catalogue) : Cadence ne l'installe qu'avec eux (il installe d'abord ceux qui manquent depuis le catalogue) et refuse de les désinstaller tant qu'il est installé. Ses écrans peuvent appeler leurs outils (`<plugin>__<outil>`).",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/slug" }
+    },
     "services": {
       "description": "Services fournis par Cadence que le plugin active. repos : connexion GitHub, dépôts suivis, sélecteur de dépôt, clone et worktree à la demande (CADENCE_GITHUB_TOKEN, CADENCE_REPOS).",
       "type": "array",

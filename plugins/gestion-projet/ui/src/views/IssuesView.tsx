@@ -49,14 +49,12 @@ import {
 import {
   displayLabels,
   issueContext,
-  issueGroup,
   issueKey,
   issueStatuses,
   priorityInfo,
   repoShortName,
   statusOrder,
   statusUpdate,
-  withGroup,
   type Issue,
   type IssueList,
   type IssueStatus,
@@ -119,6 +117,7 @@ import { useRepos } from "../useRepos";
 import { useTool } from "../useTool";
 import { DocumentDialog } from "./DocumentDialog";
 import { IssueCreateDialog } from "./IssueCreateDialog";
+import { developIssue } from "../devPlugin";
 
 type StateFilter = "open" | "closed" | "all";
 
@@ -282,25 +281,14 @@ export function IssuesView({ mine = false }: { mine?: boolean }) {
     reload();
     categories.reload();
   });
-  const [runs, setRuns] = useState<Record<string, RunUpdate>>({});
   // Issues créées dans cette visite, gardées tant que la liste lue sur GitHub ne les a pas.
   const [created, setCreated] = useState<Issue[]>([]);
   // Issues modifiées dans la table : réponse d'`update_issue`, en attendant la relecture.
   const [edited, setEdited] = useState<Record<string, Issue>>({});
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const implement = async (issue: Issue) => {
-    try {
-      // Issue d'un sprint : la conversation est rattachée au sprint (masquée du chat global).
-      const runId = await cadence.runAction("implementer-issue", {
-        ...issueContext(issue),
-        ...withGroup(issueGroup(issue)),
-      });
-      cadence.onRun(runId, (u) => setRuns((r) => ({ ...r, [issueKey(issue)]: u })));
-    } catch (e) {
-      await cadence.notify(isCadenceError(e) ? e.message : String(e), "error");
-    }
-  };
+  // Le développement se fait dans le plugin Développement (espace de travail de l'issue).
+  const implement = (issue: Issue) => void developIssue(issue);
   const complete = (issue: Issue) =>
     cadence
       .runAction("completer-issue", issueContext(issue))
@@ -589,7 +577,6 @@ export function IssuesView({ mine = false }: { mine?: boolean }) {
                       showRepo={!repo}
                       domains={domains}
                       index={index}
-                      run={runs[issueKey(issue)]}
                       onOpen={() =>
                         void cadence.navigate(
                           "issue",
@@ -1100,8 +1087,8 @@ function IssueRow({
               variant="quiet"
               icon="play"
               iconOnly
-              aria-label="Implémenter"
-              title="Implémenter"
+              aria-label="Développer"
+              title="Développer (plugin Développement : espace de travail de l'issue)"
               onClick={onImplement}
               disabled={running}
             />

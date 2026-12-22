@@ -1,0 +1,83 @@
+api = 1
+id = "developpement"
+name = "Développement"
+version = "0.1.0"
+description = "Développer les issues de Gestion de projet : espaces de travail par issue (conversations en parallèle, archivage), revues de code et de conformité en plusieurs passes, CI locale qui remplace celle de GitHub."
+authors = ["Rémi Lhuillier"]
+icon = "icon.svg"
+category = "code"
+color = "green"
+# Connexion GitHub, dépôt actif, clone et worktree à la demande : fournis par Cadence.
+services = ["repos"]
+# Issues, PR, architectures fonctionnelle et technique : lues chez Gestion de projet. Cadence
+# l'installe d'abord et laisse ces écrans appeler ses outils (`gestion-projet__…`).
+depends = ["gestion-projet"]
+# Dépendances entre plugins (`depends`) et appels d'outils d'un plugin dont on dépend.
+min_cadence = "0.6.0"
+
+[server]
+bin = "cadence-developpement"
+
+[ui]
+entry = "ui/index.html"
+
+# Une issue en développement = un espace : ses conversations (en parallèle d'un espace à l'autre),
+# archivées quand le travail est fini.
+[[ui.views]]
+id = "espaces"
+title = "Espaces de travail"
+icon = "branch"
+section = "Développement"
+
+# Revues de code et de conformité en plusieurs passes, par issue en revue.
+[[ui.views]]
+id = "revues"
+title = "Revues"
+icon = "review"
+section = "Développement"
+
+# CI locale : les tests du dépôt sur la machine, statut cadence/ci publié sur GitHub, fusion.
+[[ui.views]]
+id = "ci"
+title = "CI locale"
+icon = "play"
+section = "Développement"
+
+# Contextes des actions (champ `type` égal au contexte) :
+# - issue : { type, repo, issue, group } — un espace de travail (group = ws:<repo>:<issue>) ;
+# - sprint : { type, repo, group? } — le sprint en cours ;
+# - revue : { type, repo, issue, pr?, group } — une issue en revue et sa PR.
+[[actions]]
+id = "developper"
+label = "Développer"
+skill = "developper-issue"
+mode = "chat"
+context = "issue"
+
+[[actions]]
+id = "implementer"
+label = "Implémenter en fond"
+skill = "developper-issue"
+mode = "background"
+context = "issue"
+
+[[actions]]
+id = "developper-sprint"
+label = "Développer le sprint"
+skill = "developper-sprint"
+mode = "chat"
+context = "sprint"
+
+[[actions]]
+id = "revue-code"
+label = "Revue de code"
+skill = "revue-code"
+mode = "chat"
+context = "revue"
+
+[[actions]]
+id = "revue-conformite"
+label = "Revue de conformité"
+skill = "revue-conformite"
+mode = "chat"
+context = "revue"

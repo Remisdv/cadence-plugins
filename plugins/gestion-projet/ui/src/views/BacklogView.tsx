@@ -48,6 +48,7 @@ import { useSelection } from "../useRepos";
 import { useTool } from "../useTool";
 import { RulesArea } from "./archi/Inspector";
 import { IssueCreateDialog } from "./IssueCreateDialog";
+import { NeedBadge } from "./fonctionnel/Need";
 
 const notifyError = (e: unknown) =>
   void cadence.notify(isCadenceError(e) ? e.message : String(e), "error");
@@ -661,6 +662,7 @@ function Group({
             <Badge tone={PRIORITY_META[feature.priority].tone}>
               {PRIORITY_META[feature.priority].short}
             </Badge>
+            <NeedBadge need={feature.need} note={feature.need_note} />
           </>
         ) : missing ? (
           <span className="text-body-sm text-amber">

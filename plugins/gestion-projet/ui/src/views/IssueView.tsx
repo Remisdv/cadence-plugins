@@ -2,7 +2,8 @@
  * Détail d'une issue dans Cadence (maquette Cadence 1 « Issue-Detail ») : titre et description
  * modifiables, commentaires (et ajout d'un commentaire), et à droite les propriétés modifiables
  * (état, version, type, estimation, priorité, catégorie, assignés ; jalon et labels en lecture),
- * les PR liées et les actions « Implémenter », « Relire » (seulement avec une PR ouverte liée),
+ * les PR liées et les actions « Développer » et « Revue » (seulement avec une PR ouverte liée), qui
+ * ouvrent le plugin Développement,
  * « Compléter » et « Ouvrir sur GitHub ».
  * Route : `issue` avec `{ repo, number }` (et `from`, la vue où revenir).
  * Outils : `get_issue` (commentaires compris), `list_pull_requests`, `roadmap`, `list_milestones`,
@@ -11,7 +12,7 @@
  */
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { cadence, isCadenceError, type RunUpdate } from "@cadence/plugin-sdk";
+import { cadence, isCadenceError } from "@cadence/plugin-sdk";
 import {
   Badge,
   Button,
@@ -29,19 +30,15 @@ import {
   SectionLabel,
   Spinner,
   Textarea,
-  cn,
 } from "@cadence/ui";
 import {
   displayLabels,
   estimateLabel,
   issueContext,
-  issueGroup,
   issueStatuses,
   issueTypeTone,
   priorityInfo,
-  reviewContext,
   statusUpdate,
-  withGroup,
   type Issue,
   type IssueStatus,
   type PullRequestList,
@@ -71,6 +68,7 @@ import {
 import { Markdown } from "../MarkdownText";
 import { formatAgo, isOpenPr, plural, prStateMeta } from "../planning";
 import { useAssignees, useMe } from "../useAssignees";
+import { developIssue, reviewIssue } from "../devPlugin";
 import { useTool } from "../useTool";
 
 const notifyError = (e: unknown) =>
@@ -435,7 +433,6 @@ function IssueDetailPane({ repo, number }: { repo: string; number: number }) {
           openPr={pullRequestFor(allPulls, issue)?.number ?? null}
           pulls={pulls.data ? "loaded" : pulls.error ? "failed" : "loading"}
           linkedCount={linked.length}
-          onChanged={() => setTick((t) => t + 1)}
         />
       </aside>
     </div>
@@ -460,7 +457,6 @@ function IssueActions({
   openPr,
   pulls,
   linkedCount,
-  onChanged,
 }: {
   issue: IssueDetail;
   openPr: number | null;
@@ -468,65 +464,25 @@ function IssueActions({
   pulls: PullsLookup;
   /** PR liées, ouvertes ou non (pour le libellé de « Relire » indisponible). */
   linkedCount: number;
-  onChanged: () => void;
 }) {
-  const [run, setRun] = useState<RunUpdate | null>(null);
-  const running = run && (run.status === "queued" || run.status === "running");
-  const group = issueGroup(issue);
   const open = issue.state === "open";
-
-  const implement = async () => {
-    try {
-      // Issue d'un sprint : la conversation est rattachée au sprint (masquée du chat global).
-      const runId = await cadence.runAction("implementer-issue", {
-        ...issueContext(issue),
-        ...withGroup(group),
-      });
-      cadence.onRun(runId, (u) => {
-        setRun(u);
-        if (u.status === "succeeded") onChanged();
-      });
-    } catch (e) {
-      notifyError(e);
-    }
-  };
-  // « Relire » demande une PR ouverte liée : sans elle, le tour d'IA ne servirait à rien.
+  // « Revue » demande une PR ouverte liée : sans elle, il n'y aurait rien à relire.
   const reviewBlocked = reviewBlockReason(openPr, pulls, linkedCount);
-  const review = () =>
-    !reviewBlocked &&
-    cadence
-      .runAction(
-        "relire-valider",
-        reviewContext(issue.repo, [{ issue: issue.number, pr: openPr }], group),
-      )
-      .catch(notifyError);
   const complete = () =>
     cadence.runAction("completer-issue", issueContext(issue)).catch(notifyError);
 
   return (
     <div className="flex flex-col gap-2">
-      {run && (
-        <div
-          className={cn(
-            "flex items-center gap-1.5 text-caption",
-            running ? "text-tx2" : "text-tx3",
-          )}
-        >
-          {running && <Spinner size={11} />}
-          Implémentation : {run.message ?? run.status}
-        </div>
-      )}
       {open && (
         <>
           <Button
             variant="primary"
             size="tall"
             icon="play"
-            disabled={!!running}
-            onClick={() => void implement()}
-            title="L'IA crée la branche, code, teste et ouvre une PR en brouillon (tâche de fond)"
+            onClick={() => void developIssue(issue)}
+            title="Ouvre l'espace de travail de l'issue dans le plugin Développement : conversations de développement avec le contexte utile, en parallèle des autres issues"
           >
-            Implémenter
+            Développer
           </Button>
           <div className="flex gap-2">
             {/* Le titre est porté par l'enveloppe : un bouton désactivé n'affiche pas d'infobulle. */}
@@ -534,19 +490,17 @@ function IssueActions({
               className="flex flex-1"
               title={
                 reviewBlocked ??
-                (openPr
-                  ? `L'IA relit la PR #${openPr} (diff, CI, critères), puis, après votre accord, fusionne et ferme l'issue`
-                  : "L'IA cherche la PR de l'issue, la relit, puis, après votre accord, fusionne et ferme l'issue")
+                "Revues de code et de conformité de l'issue, puis CI locale et fusion (plugin Développement)"
               }
             >
               <Button
                 className="flex-1"
                 icon="review"
                 disabled={!!reviewBlocked}
-                aria-label={reviewBlocked ? `Relire — ${reviewBlocked}` : undefined}
-                onClick={() => void review()}
+                aria-label={reviewBlocked ? `Revue — ${reviewBlocked}` : undefined}
+                onClick={() => void reviewIssue(issue)}
               >
-                Relire
+                Revue
               </Button>
             </span>
             <Button
