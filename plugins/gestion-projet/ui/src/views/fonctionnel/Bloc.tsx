@@ -73,6 +73,7 @@ import {
   type TechService,
 } from "../../fonctionnel";
 import { BacklogCount, FeatureBacklogSection, useFeatureBacklog } from "./FeatureBacklog";
+import { NeedBadge, NeedField } from "./Need";
 import { issueStatuses } from "../../domain";
 import { EmptyCard, SegmentedTabs } from "../../components";
 import { RulesArea } from "../archi/Inspector";
@@ -461,6 +462,7 @@ function FeatureCard({
           </span>
         )}
         <span className="grow" />
+        <NeedBadge need={x.need} note={x.need_note} />
         <BacklogCount feature={x.id} />
         {progress.total > 0 ? (
           <span className="flex items-center gap-1 text-caption text-tx2">
@@ -561,6 +563,11 @@ export function FeatureEditor({
           ))}
         </div>
       </div>
+      <NeedField
+        need={x.need}
+        note={x.need_note ?? ""}
+        onChange={(need, need_note) => onChange({ ...x, need, need_note })}
+      />
       <Field label="Critères d'acceptation" htmlFor="fx-criteria" hint="un par ligne, courts">
         <RulesArea
           id="fx-criteria"

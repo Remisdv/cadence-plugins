@@ -74,6 +74,7 @@ use crate::{
 
 mod artefacts_tools;
 mod backlog_tools;
+mod dev_tools;
 mod fonctionnel_tools;
 mod notes_tools;
 mod questions_tools;
@@ -133,6 +134,11 @@ const WRITE_TOOLS: &[&str] = &[
     "artefact_migrate_design",
     "fonctionnel_save",
     "fonctionnel_link",
+    "fonctionnel_noter",
+    "backlog_save",
+    "backlog_link",
+    "save_note",
+    "delete_note",
     "save_question",
     "answer_question",
     "comment_question",
@@ -945,6 +951,7 @@ impl GestionProjet {
                 + Self::artefacts_router()
                 + Self::fonctionnel_router()
                 + Self::backlog_router()
+                + Self::dev_router()
                 + Self::notes_router()
                 + Self::questions_router(),
         })
@@ -4188,6 +4195,7 @@ mod tests {
                                 | "roadmap"
                                 | "architecture_templates"
                                 | "architecture_files"
+                                | "dev_contexte"
                                 | "docs_list"
                                 | "docs_read"
                                 | "docs_search"

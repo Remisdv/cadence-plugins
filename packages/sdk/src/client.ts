@@ -31,7 +31,7 @@ import {
 } from "./protocol";
 import type { Port } from "./port";
 
-export const SDK_VERSION = "0.3.0";
+export const SDK_VERSION = "0.4.0";
 
 /** `owner/name` d'un dépôt GitHub. */
 export const REPO_FULL_NAME = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -46,6 +46,12 @@ export interface CallOptions {
   /** Délai de réponse en ms ; `0` pour attendre indéfiniment. */
   timeoutMs?: number;
   signal?: AbortSignal;
+}
+
+/** Options de `navigate`. */
+export interface NavigateOptions {
+  /** Identifiant d'un autre plugin installé, dont on ouvre la vue. */
+  plugin?: string;
 }
 
 /** Options de `runAction`. */
@@ -173,7 +179,15 @@ export interface Cadence {
     /** Création ou changement d'état d'une conversation du plugin (événement `conversations`). */
     onChange(listener: (change: ConversationChange) => void): Unsubscribe;
   };
-  navigate(viewId: string, params?: Record<string, string>): Promise<void>;
+  /**
+   * Ouvre une vue du plugin ; avec `{ plugin }`, une vue d'un autre plugin installé (par exemple
+   * celui dont ce plugin dépend, ou qui dépend de lui). Refusé si ce plugin n'est pas installé.
+   */
+  navigate(
+    viewId: string,
+    params?: Record<string, string>,
+    options?: NavigateOptions,
+  ): Promise<void>;
   notify(message: string, kind?: NotifyKind): Promise<void>;
   openExternal(url: string): Promise<void>;
   /** Chemins absolus choisis ; tableau vide si l'utilisateur annule. */
@@ -512,8 +526,12 @@ export function createCadence(port: Port, options: CadenceOptions = {}): Cadence
         };
       },
     },
-    async navigate(view, params = {}) {
-      await request("navigate", { view, params });
+    async navigate(view, params = {}, options = {}) {
+      await request("navigate", {
+        view,
+        params,
+        ...(options.plugin ? { plugin: options.plugin } : {}),
+      });
     },
     async notify(message, kind = "info") {
       await request("notify", { message, kind });

@@ -26,7 +26,14 @@ export {
   EXTERNAL_TOOL_ID,
   GROUP_ID,
 } from "./client";
-export type { Cadence, CadenceOptions, CallOptions, RunActionOptions, Unsubscribe } from "./client";
+export type {
+  Cadence,
+  CadenceOptions,
+  CallOptions,
+  NavigateOptions,
+  RunActionOptions,
+  Unsubscribe,
+} from "./client";
 export { windowPort, memoryChannel, type Port } from "./port";
 export {
   IMAGE_TYPES,

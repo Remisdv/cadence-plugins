@@ -16,7 +16,7 @@ départ pour écrire le vôtre).
 plugins/<id>/            un dossier par plugin : plugin.toml, README.md, TECHNIQUE.md, ui/, skills/, server/
 packages/sdk/            @cadence/plugin-sdk — SDK postMessage des écrans de plugin
 packages/ui/             @cadence/ui — tokens CSS et composants React du kit Cadence
-schema/plugin.schema.json  JSON Schema du manifeste plugin.toml (API 1, révision 1.3)
+schema/plugin.schema.json  JSON Schema du manifeste plugin.toml (API 1, révision 1.4)
 scripts/                 validate.ts, package.ts, catalog.ts, pending.ts
 .github/workflows/       ci.yml (pull requests) et release.yml (main)
 ```
@@ -72,6 +72,21 @@ Cadence, dans cet ordre :
 `color` (révision 1.3, facultative) fixe la couleur de la tuile du plugin dans le rail, parmi les
 couleurs du kit : `clay`, `blue`, `green`, `purple`, `amber`, `red`. Sans elle, Cadence tire une
 couleur stable de l'identifiant.
+
+### Dépendances entre plugins
+
+`depends` (révision 1.4, facultatif) liste les plugins dont celui-ci a besoin :
+
+```toml
+depends = ["gestion-projet"]
+```
+
+Le catalogue (`catalog.json`, champ `depends`) l'annonce. Cadence installe d'abord les plugins
+manquants depuis le catalogue, refuse une archive ou un dossier de développement dont une
+dépendance manque, et refuse de désinstaller un plugin dont un autre dépend. Les écrans du plugin
+peuvent appeler les outils de ses dépendances (`cadence.call("gestion-projet__list_issues", …)`)
+et naviguer vers leurs vues. `pnpm validate` vérifie que chaque dépendance est un plugin du dépôt,
+sans boucle.
 
 ### Services fournis par Cadence
 

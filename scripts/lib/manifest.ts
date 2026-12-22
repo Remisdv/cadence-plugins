@@ -79,6 +79,8 @@ export interface Manifest {
   category: Category;
   color?: Color;
   services?: Service[];
+  /** Plugins dont celui-ci dépend (identifiants du catalogue). */
+  depends?: string[];
   requires?: Requirement[];
   min_cadence: string;
   server?: { bin: string };

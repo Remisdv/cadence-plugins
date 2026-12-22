@@ -46,16 +46,16 @@ pub struct BacklogLinkParams {
     pub remove_issues: Vec<u32>,
 }
 
-struct StoredBacklog {
-    branch: String,
-    sha: Option<String>,
-    doc: Option<Backlog>,
+pub(super) struct StoredBacklog {
+    pub(super) branch: String,
+    pub(super) sha: Option<String>,
+    pub(super) doc: Option<Backlog>,
     /// Architecture fonctionnelle, si elle existe (fonctionnalités et rôles cités).
-    fonctionnel: Option<Fonctionnel>,
+    pub(super) fonctionnel: Option<Fonctionnel>,
 }
 
 impl GestionProjet {
-    async fn load_backlog(&self, repo: &str) -> Result<StoredBacklog> {
+    pub(super) async fn load_backlog(&self, repo: &str) -> Result<StoredBacklog> {
         let branch = docs::default_branch(&self.gh, repo).await?;
         let entries = docs::list(&self.gh, repo, &branch, fonctionnel::DIR).await?;
         let blob = |name: &str| {
@@ -140,6 +140,8 @@ fn features_of(f: Option<&Fonctionnel>) -> Vec<Value> {
                         "criteria": x.criteria,
                         "pages": x.pages,
                         "issues": x.issues,
+                        "need": x.need,
+                        "need_note": x.need_note,
                     })
                 })
             })

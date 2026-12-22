@@ -249,7 +249,17 @@ pub struct Feature {
     /// Issues GitHub qui réalisent la fonctionnalité (numéros).
     #[serde(default)]
     pub issues: Vec<u32>,
+    /// Besoin du client, noté sur 20 : à quel point il en a besoin, à quel point il la veut
+    /// (20 : indispensable à ses yeux, 0 : il n'en a pas l'usage). Absent : pas encore notée.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub need: Option<u8>,
+    /// Justification de la note : ce qui la fonde, sources citées (« cahier des charges § 3 »).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub need_note: String,
 }
+
+/// Note de besoin la plus haute.
+pub const MAX_NEED: u8 = 20;
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Entity {
@@ -357,6 +367,7 @@ pub fn normalize(f: &mut Fonctionnel) {
             x.issues.retain(|n| *n > 0);
             x.issues.sort_unstable();
             x.issues.dedup();
+            x.need_note = x.need_note.trim().to_string();
         }
         for e in &mut b.entities {
             e.name = one_line(&e.name);
@@ -496,6 +507,13 @@ pub fn validate(f: &Fonctionnel) -> Result<()> {
             if x.title.is_empty() {
                 bail!("La fonctionnalité « {} » n'a pas de titre.", x.id);
             }
+            if x.need.is_some_and(|n| n > MAX_NEED) {
+                bail!(
+                    "Fonctionnalité « {} » : besoin client noté sur {MAX_NEED} (reçu {}).",
+                    x.title,
+                    x.need.unwrap_or_default()
+                );
+            }
             let owner = format!("Fonctionnalité « {} »", x.title);
             if let Some(r) = &x.role {
                 role_known(&owner, r)?;
@@ -617,7 +635,8 @@ pub fn stats(f: &Fonctionnel) -> serde_json::Value {
         "pages": pages.clone().count(),
         "pages_with_maquette": pages.filter(|p| p.maquette.is_some()).count(),
         "features": features.clone().count(),
-        "features_with_issues": features.filter(|x| !x.issues.is_empty()).count(),
+        "features_with_issues": features.clone().filter(|x| !x.issues.is_empty()).count(),
+        "features_scored": features.filter(|x| x.need.is_some()).count(),
         "features_by_priority": by_priority,
         "entities": f.blocks.iter().map(|b| b.entities.len()).sum::<usize>(),
     })
@@ -835,10 +854,13 @@ pub fn render_markdown(f: &Fonctionnel, repo: &str) -> String {
             md.push_str("### Fonctionnalités\n\n");
             for x in &b.features {
                 md.push_str(&format!(
-                    "- **{}** (`{}`) — _{}_",
+                    "- **{}** (`{}`) — _{}_{}",
                     x.title,
                     x.id,
-                    x.priority.label()
+                    x.priority.label(),
+                    x.need
+                        .map(|n| format!(" — besoin client **{n}/{MAX_NEED}**"))
+                        .unwrap_or_default()
                 ));
                 let s = story(f, x);
                 if !s.is_empty() {
@@ -848,6 +870,9 @@ pub fn render_markdown(f: &Fonctionnel, repo: &str) -> String {
                 if !x.pages.is_empty() {
                     let names: Vec<&str> = x.pages.iter().map(|p| page_name(f, p)).collect();
                     md.push_str(&format!("  - Où : {}\n", names.join(", ")));
+                }
+                if !x.need_note.is_empty() {
+                    md.push_str(&format!("  - Besoin : {}\n", x.need_note.replace('\n', " ")));
                 }
                 for c in &x.criteria {
                     md.push_str(&format!("  - [ ] {c}\n"));
@@ -979,6 +1004,8 @@ mod tests {
                         pages: vec!["ec-commandes".into()],
                         access,
                         issues: vec![14, 12, 14],
+                        need: Some(14),
+                        need_note: "  Cité au CDC ".into(),
                     }],
                     entities: vec![Entity {
                         name: "Commande".into(),
@@ -1140,9 +1167,10 @@ mod tests {
             "{md}"
         );
         assert!(
-            md.contains("- **Suivre une commande** (`ec-suivi`) — _Indispensable (must)_ : En tant que Client, je veux voir l'état de ma commande afin de savoir quand elle arrive."),
+            md.contains("- **Suivre une commande** (`ec-suivi`) — _Indispensable (must)_ — besoin client **14/20** : En tant que Client, je veux voir l'état de ma commande afin de savoir quand elle arrive."),
             "{md}"
         );
+        assert!(md.contains("  - Besoin : Cité au CDC\n"), "{md}");
         assert!(md.contains("  - [ ] Statut affiché"), "{md}");
         assert!(md.contains("  - Issues : #12, #14"), "{md}");
         assert!(md.contains("| Suivre une commande | É | L |"), "{md}");

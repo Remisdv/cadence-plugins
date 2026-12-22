@@ -20,6 +20,7 @@ import {
   PRIORITY_META,
   PROGRESS_META,
   blockColor,
+  blockNeed,
   featureProgress,
   featureRoles,
   isScreen,
@@ -49,6 +50,7 @@ import {
 import { pending, type Question } from "../../questions";
 import { EntityEditor, FeatureEditor, PageEditor, type DesignOption } from "./Bloc";
 import { BacklogCount, useFeatureBacklog } from "./FeatureBacklog";
+import { NeedBadge } from "./Need";
 import { AddInput, BlockEditor, Chip, Panel, RolesEditor, Sub } from "./Editors";
 
 const notifyError = (e: unknown) =>
@@ -328,6 +330,22 @@ export function Ensemble({
                         <Button
                           size="xs"
                           variant="ghost"
+                          icon="sparkle"
+                          disabled={!saved || b.features.length === 0}
+                          title={
+                            needSave ??
+                            "L'IA note sur 20 le besoin client de chaque fonctionnalité du bloc, d'après les documents du projet ; vous validez"
+                          }
+                          onClick={() => ai("noter-besoin", redactionContext(repo, b.id))}
+                        >
+                          Noter
+                          {blockNeed(b) !== null && (
+                            <span className="mono text-tx3">· {blockNeed(b)}</span>
+                          )}
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
                           icon="arrowRight"
                           title="Parcours des écrans du bloc"
                           onClick={() => onEdit(b.id)}
@@ -398,6 +416,12 @@ export function Ensemble({
                                         {featureRoles(r.feature).map((x) => (
                                           <RolePill key={x.id} doc={doc} {...x} />
                                         ))}
+                                      </span>
+                                      <span className="flex w-[44px] shrink-0 items-center">
+                                        <NeedBadge
+                                          need={r.feature.need}
+                                          note={r.feature.need_note}
+                                        />
                                       </span>
                                       <span className="flex w-[56px] shrink-0 items-center">
                                         <BacklogCount feature={r.feature.id} />

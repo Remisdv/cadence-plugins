@@ -355,3 +355,21 @@ describe("architecture fonctionnelle : actions IA", () => {
     });
   });
 });
+
+describe("besoin client", () => {
+  it("niveau, saisie et moyenne de bloc", async () => {
+    const { blockNeed, needMeta, parseNeed } = await import("./fonctionnel");
+    expect(needMeta(18).tone).toBe("green");
+    expect(needMeta(5).label).toBe("Peu attendue");
+    expect(parseNeed("14,4")).toBe(14);
+    expect(parseNeed("25")).toBe(20);
+    expect(parseNeed("")).toBeNull();
+    expect(parseNeed("abc")).toBeNull();
+    expect(
+      blockNeed({
+        features: [{ need: 12 }, { need: 17 }, { need: null }] as never,
+      }),
+    ).toBe(14.5);
+    expect(blockNeed({ features: [] })).toBeNull();
+  });
+});

@@ -44,6 +44,9 @@ export interface BacklogFeature {
   criteria: string[];
   pages: string[];
   issues: number[];
+  /** Besoin du client sur 20 (absent : pas notée). */
+  need?: number | null;
+  need_note?: string;
 }
 
 export interface BacklogResponse {

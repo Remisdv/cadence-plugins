@@ -1,8 +1,8 @@
 api = 1
 id = "gestion-projet"
 name = "Gestion de projet"
-version = "0.14.1"
-description = "Issues GitHub, kanban, roadmap, sprints, versions et pull requests d'un dépôt (choisi ou créé depuis l'app), avec des skills pour compléter, implémenter et livrer."
+version = "0.15.0"
+description = "Issues GitHub, kanban, roadmap, sprints, versions et pull requests d'un dépôt (choisi ou créé depuis l'app), architectures fonctionnelle et technique, backlog, avec des skills pour compléter, planifier et livrer (le développement : plugin Développement)."
 authors = ["Rémi Lhuillier"]
 icon = "icon.svg"
 category = "projet"
@@ -154,10 +154,10 @@ schema = "settings.schema.json"
 
 # Boutons liés aux skills (ex-agents CTO, développeur, CEO et déploiement). Le contexte porte
 # toujours le dépôt concerné : { "repo": "owner/name", "issue": 42 } ou { "repo", "version" }.
-# Lancées depuis un sprint (« Développer le sprint », « Implémenter » une issue du sprint,
-# « Relire et valider »), les conversations portent le champ réservé
-# group = { id = "sprint:<repo>:<n° du milestone>", label = "Sprint <version> · <repo>" } :
-# Cadence les masque du chat global, l'écran « Sprint en cours » les liste.
+# Développer, relire, CI locale et fusion : plugin Développement (qui dépend de celui-ci) ; les
+# boutons « Développer » et « Revue » de ces écrans ouvrent les siens. Les conversations d'un
+# sprint portent le champ réservé group = { id = "sprint:<repo>:<n° du milestone>", … } : Cadence
+# les masque du chat global, l'écran « Sprint en cours » les liste.
 
 # Toutes les actions déclarent un contexte : Cadence ne met dans la barre du plugin que les actions
 # sans contexte, qui partiraient d'un clic sans dépôt ni choix (tour d'IA lancé par erreur). Chacune
@@ -166,9 +166,6 @@ schema = "settings.schema.json"
 #   { type, repo, document = { text?, files? } } ou { …, artefact = "<id>" } (ou design = "<id>") ;
 # - artefact : « Importer » d'un artefact au lien claude.ai, { type, repo, artefact, url, name } ;
 # - architecture : page Architecture, { type, repo, service? } ;
-# - sprint : « Développer le sprint » de l'écran Sprint, { type, repo, group? } ;
-# - pulls : boîte « Relire les PR » (PR cochées, aucune par défaut) ou détail d'une PR,
-#   { type, repo, pulls = [numéros] } ;
 # - demande-design : boîte « Créer un design » (demande écrite), { type, repo, request, design?, service? } ;
 # - planning : « Planifier avec l'IA » de la page Planning, { type, repo } ;
 # - reunion : « Rédiger avec l'IA » d'une fiche ou « Compte-rendu depuis des notes » de la page
@@ -204,27 +201,6 @@ label = "Schémas de l'architecture depuis le code"
 skill = "schemas-architecture"
 mode = "chat"
 context = "architecture"
-
-[[actions]]
-id = "developper-sprint"
-label = "Développer le sprint"
-skill = "developper-sprint"
-mode = "chat"
-context = "sprint"
-
-[[actions]]
-id = "relire-pr"
-label = "Relire les PR"
-skill = "relire-pr"
-mode = "chat"
-context = "pulls"
-
-[[actions]]
-id = "relire-valider"
-label = "Relire et valider"
-skill = "relire-valider"
-mode = "chat"
-context = "review"
 
 [[actions]]
 id = "creer-design"
@@ -276,6 +252,14 @@ skill = "decouper-backlog"
 mode = "chat"
 context = "backlog"
 
+# Besoin client sur 20, fonctionnalité par fonctionnalité, bloc par bloc, d'après les Documents.
+[[actions]]
+id = "noter-besoin"
+label = "Noter le besoin client avec l'IA"
+skill = "noter-besoin"
+mode = "chat"
+context = "fonctionnel"
+
 [[actions]]
 id = "rediger-fonctionnel"
 label = "Rédiger l'architecture fonctionnelle"
@@ -302,13 +286,6 @@ id = "decouper-issue"
 label = "Découper l'issue"
 skill = "decouper-issue"
 mode = "chat"
-context = "issue"
-
-[[actions]]
-id = "implementer-issue"
-label = "Implémenter"
-skill = "implementer-issue"
-mode = "background"
 context = "issue"
 
 [[actions]]

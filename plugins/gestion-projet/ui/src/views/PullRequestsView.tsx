@@ -4,7 +4,7 @@
  * checks, revues, fichiers) où une PR en brouillon passe « prête pour la revue ». Version : le
  * milestone de la PR, sinon sa branche cible `release/<version>` (PR d'un sprint automatique) ;
  * issue liée : celles qu'elle ferme, sinon celle de sa branche `<type>/<n>-…`.
- * « Relire les PR » ouvre d'abord la boîte de choix des PR (aucune cochée d'office).
+ * « Revues » ouvre les revues du plugin Développement (revues en passes, CI locale, fusion).
  * Outils : `list_pull_requests`, `get_pull_request`, `mark_pull_request_ready`.
  */
 import { useState } from "react";
@@ -24,7 +24,6 @@ import {
   cn,
 } from "@cadence/ui";
 import {
-  pullsContext,
   repoShortName,
   type PullRequest,
   type PullRequestDetail,
@@ -48,7 +47,7 @@ import { prIssueLinks, prVersion } from "../issues";
 import { formatAgo, isOpenPr, plural, prStateMeta, reviewSummary } from "../planning";
 import { useSelection } from "../useRepos";
 import { useTool } from "../useTool";
-import { ReviewPullsDialog } from "./ReviewPullsDialog";
+import { openDev, reviewIssue } from "../devPlugin";
 
 type StateFilter = "open" | "closed" | "all";
 
@@ -71,7 +70,6 @@ export function PullRequestsView() {
   const { repos, repo, shown, ready, error: reposError } = useSelection();
   const [state, setState] = useState<StateFilter>("open");
   const [opened, setOpened] = useState<PullRequest | null>(null);
-  const [reviewing, setReviewing] = useState(false);
   const { data, error, loading, reload } = useTool<PullRequestList>(
     "list_pull_requests",
     repo ? { repo, state } : { state },
@@ -101,10 +99,10 @@ export function PullRequestsView() {
           size="sm"
           icon="review"
           disabled={!ready}
-          title="Choisir les PR à relire : l'IA vérifie critères, diff, architecture et tests, puis publie ses revues"
-          onClick={() => setReviewing(true)}
+          title="Revues de code et de conformité en plusieurs passes, CI locale et fusion : plugin Développement"
+          onClick={() => void openDev("revues")}
         >
-          Relire les PR
+          Revues
         </Button>
         <Button
           size="sm"
@@ -157,9 +155,6 @@ export function PullRequestsView() {
       </main>
 
       {opened && <PrDialog pr={opened} onClose={() => setOpened(null)} onChanged={reload} />}
-      {reviewing && (
-        <ReviewPullsDialog repos={shown} initialRepo={repo} onClose={() => setReviewing(false)} />
-      )}
     </div>
   );
 }
@@ -425,17 +420,15 @@ function PrDialog({
         {isOpenPr({ state }) && (
           <Button
             variant="secondary"
-            icon="sparkle"
-            title="L'IA relit cette PR (critères, diff, architecture, tests) et publie sa revue"
+            icon="review"
+            title="Revues et CI locale de cette PR : plugin Développement"
             onClick={() =>
-              void cadence
-                .runAction("relire-pr", pullsContext(pr.repo, [pr.number]))
-                .catch((e: unknown) =>
-                  cadence.notify(isCadenceError(e) ? e.message : String(e), "error"),
-                )
+              void (pr.issues[0]
+                ? reviewIssue({ number: pr.issues[0] })
+                : openDev("ci", { pr: String(pr.number) }))
             }
           >
-            Relire avec l'IA
+            Revue
           </Button>
         )}
         {state === "draft" && (

@@ -541,7 +541,7 @@ function AssignButton({ issue, assign }: { issue: Issue; assign: AssignControls 
   );
 }
 
-/** Colonne « En revue » sélectionnable : case par tâche, « Relire », PR liée et sa CI. */
+/** Colonne « En revue » sélectionnable : case par tâche, « Revue » (plugin Développement), PR liée et sa CI. */
 export interface ReviewControls {
   selected: ReadonlySet<number>;
   onToggle: (issue: Issue) => void;
@@ -554,7 +554,7 @@ export interface ReviewControls {
   disabled?: boolean;
 }
 
-/** Carte d'une tâche en revue : case à cocher, n°, titre, PR et CI, bouton « Relire ». */
+/** Carte d'une tâche en revue : case à cocher, n°, titre, PR et CI, bouton « Revue ». */
 export function ReviewCard({
   issue,
   review,
@@ -621,9 +621,9 @@ export function ReviewCard({
           icon="review"
           disabled={review.disabled}
           onClick={() => review.onReview(issue)}
-          title="L'IA relit la PR (diff, CI, critères), puis, après votre accord, approuve, fusionne et ferme l'issue"
+          title="Revues de code et de conformité, CI locale et fusion : plugin Développement"
         >
-          Relire
+          Revue
         </Button>
       </div>
     </div>

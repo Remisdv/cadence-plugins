@@ -145,37 +145,14 @@ export function withGroup(group: ActionGroup | null | undefined): { group?: Acti
   return group ? { group } : {};
 }
 
-/** Tâche à relire : l'issue et sa PR (`null` si l'écran ne l'a pas trouvée, le skill la cherche). */
-export interface ReviewItem {
-  issue: number;
-  pr: number | null;
-}
-
-/** Contexte de l'action `relire-valider` (`context = "review"` dans le manifeste). */
-export function reviewContext(
-  repo: string,
-  items: ReviewItem[],
-  group?: ActionGroup | null,
-): { type: "review"; repo: string; items: ReviewItem[]; group?: ActionGroup } {
-  return { type: "review", repo, items, ...withGroup(group) };
-}
-
 /* ---------- Contextes des actions lancées depuis les vues ---------- */
 
 /*
  * Toute action déclare un `context` dans le manifeste : Cadence ne montre dans la barre du plugin
  * que les actions sans contexte, qui partiraient d'un clic, sans dépôt ni choix. Chacune part donc
- * de sa vue avec le contexte ci-dessous (`type` = le `context` déclaré, exigé par Cadence) ;
- * « Développer le sprint » (`context = "sprint"`) part de l'écran Sprint, `{ type, repo, group? }`.
+ * de sa vue avec le contexte ci-dessous (`type` = le `context` déclaré, exigé par Cadence). Le
+ * développement, les revues et la CI sont dans le plugin Développement (`devPlugin.ts`).
  */
-
-/** `relire-pr` (`context = "pulls"`) : les PR choisies, jamais « toutes » implicitement. */
-export function pullsContext(
-  repo: string,
-  pulls: readonly number[],
-): { type: "pulls"; repo: string; pulls: number[] } {
-  return { type: "pulls", repo, pulls: [...new Set(pulls)].sort((a, b) => a - b) };
-}
 
 /** `adapter-architecture` (`context = "architecture"`) : tout le dépôt, ou un service. */
 export function architectureContext(
@@ -257,11 +234,18 @@ export function aiLabel(ai: string): string {
   return aiNames[ai] ?? ai;
 }
 
-/** Libellés des actions qui ouvrent une conversation de sprint. */
+/**
+ * Libellés des actions qui ouvrent une conversation de sprint (celles d'avant le plugin
+ * Développement restent dans l'historique des sprints).
+ */
 const actionLabels: Record<string, string> = {
   "developper-sprint": "Développer le sprint",
   "implementer-issue": "Implémenter",
   "relire-valider": "Relire et valider",
+  developper: "Développer",
+  implementer: "Implémenter",
+  "revue-code": "Revue de code",
+  "revue-conformite": "Revue de conformité",
 };
 
 export function actionLabel(action: string | undefined): string | null {

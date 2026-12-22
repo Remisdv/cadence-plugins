@@ -136,6 +136,8 @@ export interface MockHost {
   readonly conversations: readonly (ConversationInfo & { hidden: boolean })[];
   /** Conversations ouvertes par `conversations.open`, dans l'ordre. */
   readonly opened: readonly string[];
+  /** Vues d'autres plugins ouvertes par `navigate(…, { plugin })`, dans l'ordre. */
+  readonly navigations: readonly { plugin: string; view: string; params: Record<string, string> }[];
   /** Ajoute une conversation (lancée hors de l'écran) et émet l'événement `conversations`. */
   addConversation(conversation: MockConversation): ConversationInfo;
   /**
@@ -229,6 +231,7 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
   const conversationOptions = options.conversations ?? {};
   const conversations: StoredConversation[] = [];
   const opened: string[] = [];
+  const navigations: { plugin: string; view: string; params: Record<string, string> }[] = [];
   const store = (c: MockConversation): StoredConversation => {
     const now = new Date().toISOString();
     const { hidden, messages, tools, usage, group, ...info } = c;
@@ -438,6 +441,16 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
         opened.push(params.id);
         return null;
       case "navigate":
+        if (params.plugin) {
+          // Vue d'un autre plugin : hors de cet écran, notée pour les tests et le dev.
+          navigations.push({
+            plugin: params.plugin,
+            view: params.view,
+            params: params.params ?? {},
+          });
+          console.info(`[cadence] ouverture de ${params.plugin} › ${params.view}`);
+          return null;
+        }
         route = { view: params.view, params: params.params ?? {} };
         queueMicrotask(() => send("route", route));
         return null;
@@ -524,6 +537,9 @@ export function createMockHost(port: Port, options: MockHostOptions = {}): MockH
     },
     get conversations() {
       return conversations.map((c) => ({ ...c.info, hidden: c.hidden }));
+    },
+    get navigations() {
+      return navigations;
     },
     get opened() {
       return opened;

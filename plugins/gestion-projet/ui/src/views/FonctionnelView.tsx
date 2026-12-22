@@ -289,6 +289,21 @@ export function FonctionnelView() {
           {draft && (
             <Button
               size="sm"
+              variant="ghost"
+              icon="sparkle"
+              disabled={!saved || draft.blocks.every((b) => b.features.length === 0)}
+              title={
+                needSave ??
+                "L'IA note sur 20 le besoin client de chaque fonctionnalité, bloc par bloc, d'après les documents du projet ; vous validez"
+              }
+              onClick={() => repo && ai("noter-besoin", redactionContext(repo, inside))}
+            >
+              Noter le besoin avec l'IA
+            </Button>
+          )}
+          {draft && (
+            <Button
+              size="sm"
               icon="sparkle"
               disabled={!saved}
               title={

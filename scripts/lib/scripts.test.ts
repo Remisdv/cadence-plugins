@@ -155,6 +155,28 @@ mode = "background"
     expect(errors).toContain("bin/linux-x86_64/serveur : pas de binaire commité");
   });
 
+  it("vérifie les dépendances entre plugins", () => {
+    const manifest = (depends: string) => `api = 1
+id = "exemple"
+name = "Exemple"
+version = "0.1.0"
+description = "x"
+authors = ["Test"]
+category = "outils"
+min_cadence = "0.3.0"
+depends = [${depends}]
+`;
+    expect(validatePlugin(fixture({ "plugin.toml": manifest('"absent"') })).errors).toContain(
+      "depends : « absent » n'est pas un plugin du dépôt (plugins/absent/)",
+    );
+    expect(validatePlugin(fixture({ "plugin.toml": manifest('"exemple"') })).errors).toContain(
+      "depends : un plugin ne dépend pas de lui-même",
+    );
+    expect(validatePlugin(fixture({ "plugin.toml": manifest('"Mauvais Id"') })).errors[0]).toContain(
+      "depends",
+    );
+  });
+
   it("refuse un champ hors API 1", () => {
     const dir = fixture({
       "plugin.toml": `api = 1
@@ -508,6 +530,7 @@ describe("catalogue", () => {
       color: "green",
       icon: "book",
       services: [],
+      depends: [],
       requires: [],
       views: [
         { id: "bibliotheque", title: "Bibliothèque", icon: "book" },

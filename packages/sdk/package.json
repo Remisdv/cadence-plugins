@@ -1,6 +1,6 @@
 {
   "name": "@cadence/plugin-sdk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "SDK des écrans de plugin Cadence : appels d'outils MCP, actions, secrets, réglages, service repos, outils externes, conversations (postMessage, API 1).",
   "license": "MIT",
   "type": "module",
